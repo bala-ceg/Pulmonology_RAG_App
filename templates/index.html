@@ -5015,6 +5015,14 @@
                 onclick="resetPatientSearch()">
                 Reset
             </button>
+
+            <button
+                id="patient-new-search-btn"
+                type="button"
+                onclick="startNewPatientSearch()"
+                style="display:none;">
+                New Search
+            </button>
         </div>
 
         <div class="entity-table-wrapper">
@@ -7422,6 +7430,11 @@ async function loadEntityDataset(type) {
     currentEntityType = type;
     currentRelationshipMode = null;
 
+    const newSearchButton = document.getElementById('patient-new-search-btn');
+    if (newSearchButton) {
+        newSearchButton.style.display = type === 'patient' ? '' : 'none';
+    }
+
 const detailArea =
     document.getElementById('entity-detail-area');
 
@@ -7760,6 +7773,45 @@ async function resetPatientSearch() {
     }
 
     await loadEntityDataset('patient');
+}
+
+
+function startNewPatientSearch() {
+    if (currentEntityType !== 'patient') return;
+
+    // Reset the search form and leave an empty results/detail applet ready
+    // for a fresh patient lookup.
+    clearEntitySearchInputs();
+
+    const tbody = document.getElementById('entity-list-body');
+    if (tbody) tbody.innerHTML = '';
+
+    clearEntityDetails();
+    currentEntityRecord = null;
+    currentEntityMode = 'view';
+
+    document.querySelectorAll('#entity-list-body tr.selected')
+        .forEach(row => row.classList.remove('selected'));
+
+    // Clear the patient selection from the shared frontend context.
+    window.selectedPatientId = null;
+    window.currentPatientName = '';
+    sessionStorage.removeItem('pces_patient_id');
+    sessionStorage.removeItem('pces_patient_name');
+
+    if (window.PCES_CONTEXT_API && typeof window.PCES_CONTEXT_API.clearPatient === 'function') {
+        window.PCES_CONTEXT_API.clearPatient();
+    } else if (window.PCES_CONTEXT_API && typeof window.PCES_CONTEXT_API.update === 'function') {
+        window.PCES_CONTEXT_API.update({
+            g_patient_ID: null,
+            g_patient_name: null
+        });
+    }
+
+    _updateSendBtn();
+
+    const firstInput = document.getElementById('patient-search-first');
+    if (firstInput) firstInput.focus();
 }
 
 
