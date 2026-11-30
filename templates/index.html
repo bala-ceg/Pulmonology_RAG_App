@@ -15919,6 +15919,10 @@ async function onboardSelectedPcesUser() {
 
         function applyRoleVisibility(roleStr) {
             const roles   = _parseRoles(roleStr);
+            const doctorName = (sessionStorage.getItem('pces_doctor_name') || '')
+                .trim()
+                .toUpperCase();
+            const isPcesAdministrator = doctorName === 'PCES ADMINISTRATOR';
             const partyType =
                 (sessionStorage.getItem('pces_party_type') || '')
                     .trim()
@@ -15943,6 +15947,31 @@ async function onboardSelectedPcesUser() {
             const pcesAdminServicesBox = document.getElementById('pces-admin-services-box');
             const pcesUserOnboardingTab = document.getElementById('pces-admin-user-onboarding-tab');
             const schedulingTab = document.getElementById('patient-scheduling-tab');
+            const entityDataTabsBox = document.querySelector('.entity-data-tabs-box');
+            const sidebarBottom = document.querySelector('.sidebar-bottom');
+
+            // This name-based exception controls sidebar presentation only; backend authorization
+            // remains authoritative for every PCES Admin API and operation.
+            if (isPcesAdministrator) {
+                hide(s1);
+                hide(s2);
+                hide(s3);
+                hide(s4);
+                hide(s5);
+                hide(entityDataTabsBox);
+                hide(officeAdminBox);
+                hide(schedulingTab);
+                hide(sidebarBottom);
+                if (pcesAdminServicesBox) pcesAdminServicesBox.style.display = 'block';
+                if (pcesUserOnboardingTab) pcesUserOnboardingTab.style.display = 'block';
+
+                console.log('[PCES][Role] PCES ADMINISTRATOR — only PCES Admin Services visible');
+
+                // Preserve the existing role-aware behavior outside sidebar visibility.
+                applyRoleLabels(roleStr);
+                applyRoleEditability(roleStr);
+                return;
+            }
 
             // PCES Admin Services is restricted to users whose server-issued role and party type
             // are both PCES_ADMIN. The containing box gates Hospital and Add Client Users together.
