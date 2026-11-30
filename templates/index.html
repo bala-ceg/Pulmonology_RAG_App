@@ -6681,6 +6681,11 @@
                 get: () => window.PCES_CONTEXT.g_patient_ID,
                 set: value => updatePcesContext({g_patient_ID: value})
             },
+            g_patient_name: {
+                configurable: true,
+                get: () => window.PCES_CONTEXT.g_patient_name,
+                set: value => updatePcesContext({g_patient_name: value})
+            },
             g_tenant_ID: {
                 configurable: true,
                 get: () => window.PCES_CONTEXT.g_tenant_ID
@@ -10651,6 +10656,34 @@ function populateEntityDetails(record) {
     currentEntityRecord = record;
     currentEntityMode = 'view';
     setEntityFieldsEditable(false);
+
+    // Selecting a patient in Section 6 must update the shared patient context,
+    // just like selecting a patient from the Patient Search modal.
+    if (currentEntityType === 'patient') {
+        const patientName = (record.full_name ||
+            [record.first_name, record.middle_name, record.last_name]
+                .filter(Boolean)
+                .join(' ')).trim();
+        const patientId = record.patient_id || null;
+
+        window.selectedPatientId = patientId;
+        window.currentPatientName = patientName;
+        if (patientId) {
+            sessionStorage.setItem('pces_patient_id', patientId);
+        } else {
+            sessionStorage.removeItem('pces_patient_id');
+        }
+        if (patientName) {
+            sessionStorage.setItem('pces_patient_name', patientName);
+        } else {
+            sessionStorage.removeItem('pces_patient_name');
+        }
+        window.PCES_CONTEXT_API.update({
+            g_patient_ID: patientId,
+            g_patient_name: patientName || null
+        });
+        _updateSendBtn();
+    }
 
     setEntityValue(
         'entity-first-name',
