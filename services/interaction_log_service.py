@@ -325,6 +325,16 @@ def log_interaction(log_dict: dict) -> None:
     Args:
         log_dict: The dict produced by ``create_interaction_log()``.
     """
+    # Capture the same-request interaction data before the response middleware
+    # writes its service-usage JSON event. create_interaction_log() already
+    # masks prompt/response PII and caps their stored lengths.
+    try:
+        from flask import g, has_request_context
+        if has_request_context():
+            g._llm_interaction_details = dict(log_dict or {})
+    except Exception:
+        # File/DB interaction logging must remain usable outside Flask requests.
+        pass
 
     def _insert() -> None:
         # File archive is independent of DB health and runs off the request thread.
