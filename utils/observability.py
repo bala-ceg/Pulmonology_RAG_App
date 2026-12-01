@@ -328,6 +328,13 @@ def init_observability(app: Flask) -> None:
                 "duration_ms": round(duration_ms, 2),
                 "request_id": getattr(g, "_obs_request_id", ""),
             }
+
+            # The LLM interaction pipeline attaches its PII-masked legacy
+            # details to Flask g during this same request. Embed them in this
+            # service-usage event so one JSON record contains both views.
+            interaction_details = getattr(g, "_llm_interaction_details", None)
+            if interaction_details:
+                usage_record["interaction_details"] = interaction_details
             try:
                 append_llm_interaction_entry(
                     json.dumps(usage_record, ensure_ascii=False, separators=(",", ":")) + "\n"
