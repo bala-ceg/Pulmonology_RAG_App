@@ -42,7 +42,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from flask import Flask, request, jsonify, g
+from flask import Flask, request, jsonify, g, session
 
 # ---------------------------------------------------------------------------
 # ANSI strip helper (werkzeug injects colour codes into messages)
@@ -251,6 +251,62 @@ def init_observability(app: Flask) -> None:
 
     logger = logging.getLogger("observability")
 
+    # Dedicated, append-only usage log for the screen/action inventory.
+    # This is intentionally separate from the general ECS application log.
+    interaction_logger = logging.getLogger("llm_interactions")
+    interaction_logger.setLevel(logging.INFO)
+    interaction_logger.propagate = False
+    if not any(getattr(h, "_pces_interaction_handler", False) for h in interaction_logger.handlers):
+        try:
+            from logging.handlers import RotatingFileHandler
+
+            default_log_path = os.path.abspath(
+                os.path.join(os.path.dirname(os.path.dirname(__file__)), "logs", "llm_interactions.log")
+            )
+            log_path = os.getenv("LLM_INTERACTIONS_LOG_FILE", default_log_path)
+            os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
+            interaction_handler = RotatingFileHandler(
+                log_path, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8"
+            )
+            interaction_handler.setFormatter(logging.Formatter("%(message)s"))
+            interaction_handler._pces_interaction_handler = True
+            interaction_logger.addHandler(interaction_handler)
+        except Exception:
+            logger.exception("Unable to initialise llm_interactions.log")
+
+    # route -> inventory service/action/type. The action is stored as a
+    # slug so service_name always follows {service_name}-{cmd-button-name}.
+    usage_routes = {
+        "/data": ("main-chat", "generate", ["LLM"]),
+        "/plain_english": ("main-chat", "plain-english", ["LLM"]),
+        "/transcribe": ("main-chat-audio-input", "start-stop-recording", ["Data transaction"]),
+        "/transcribe_patient_notes": ("record-patient-notes", "start-stop-recording", ["Data transaction"]),
+        "/generate_summary": ("clinical-summary", "generate-summary", ["LLM"]),
+        "/transcribe_doctor_patient_conversation": ("doctor-patient-conversation", "start-stop-recording", ["Data transaction"]),
+        "/translate_audio": ("multilingual-conversation", "start-conversation", ["LLM"]),
+        "/generate_chat_pdf": ("main-chat-save-file", "save-pdf", ["Data transaction", "Data storage"]),
+        "/generate_patient_pdf": ("record-patient-notes-save-file", "save-pdf", ["Data transaction", "Data storage"]),
+        "/generate_conversation_pdf": ("doctor-patient-conversation-save-file", "save-pdf", ["Data transaction", "Data storage"]),
+        "/upload_adhoc_pdf": ("document-upload-adhoc-rag", "upload-files", ["Data transaction", "Data storage"]),
+    }
+
+    def _usage_action(path: str):
+        if path.startswith("/api/patient/") and path.endswith("/ai_summary"):
+            return "ehr-ai-patient-clinical-summary", "load-on-patient-selected", ["LLM"]
+        return usage_routes.get(path)
+
+    def _hospital_id() -> str:
+        try:
+            identity = session.get("pces_identity") or {}
+            return str(
+                identity.get("tenant_id")
+                or identity.get("hospital_id")
+                or session.get("hospital_id")
+                or ""
+            ).strip()
+        except Exception:
+            return ""
+
     # ── before_request: stamp start time + request ID ──────────────────────
     @app.before_request
     def _before() -> None:
@@ -268,6 +324,33 @@ def init_observability(app: Flask) -> None:
         # Skip favicon / Chrome devtools noise
         if path in ("/favicon.ico",) or path.startswith("/.well-known/"):
             return response
+
+        usage_action = _usage_action(path)
+        if usage_action:
+            service_area, cmd_button_name, classifications = usage_action
+            base_service_name = re.sub(
+                r"[^a-z0-9]+", "-", os.getenv("SERVICE_NAME", "pces-rag-app").strip().lower()
+            ).strip("-") or "pces-rag-app"
+            service_name = f"{base_service_name}-{cmd_button_name}"
+            usage_record = {
+                "@timestamp": datetime.now(timezone.utc).isoformat(),
+                "hospital_id": _hospital_id(),
+                "service_name": service_name,
+                "service_area": service_area,
+                "cmd_button_name": cmd_button_name,
+                "type": classifications,
+                "http_method": method,
+                "route": path,
+                "status_code": status,
+                "duration_ms": round(duration_ms, 2),
+                "request_id": getattr(g, "_obs_request_id", ""),
+            }
+            try:
+                interaction_logger.info(
+                    json.dumps(usage_record, ensure_ascii=False, separators=(",", ":"))
+                )
+            except Exception:
+                logger.exception("Failed to write usage event to llm_interactions.log")
 
         level = logging.WARNING if status >= 400 else logging.INFO
         logger.log(
