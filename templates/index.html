@@ -5674,6 +5674,7 @@
                 <button type="button" class="entity-action-btn" onclick="deleteSelectedPcesUser()">Delete</button>
                 <button type="button" class="entity-action-btn" onclick="startPcesUserUpdate()">Update</button>
                 <button type="button" class="entity-action-btn" onclick="searchPcesUsers()">Search</button>
+                <button type="button" class="entity-action-btn" onclick="startNewPcesUserSearch()">New Search</button>
                 <button type="button" class="entity-action-btn" onclick="onboardSelectedPcesUser()">On Board</button>
                 <button id="pces-user-batch-btn" type="button" class="entity-action-btn" onclick="onboardPendingPcesUsers()">On Board All Pending</button>
             </div>
@@ -15617,6 +15618,33 @@ async function loadPcesUsersForHospital() {
     } catch (error) {
         body.innerHTML = `<tr><td colspan="11" style="text-align:center;color:red;padding:14px;">${escapeEntityHtml(error.message)}</td></tr>`;
     }
+}
+
+function startNewPcesUserSearch() {
+    if (pcesBatchOnboarding) return;
+
+    // Keep the selected hospital, but clear the current user search and selection.
+    ['pces-user-search-last-name', 'pces-user-search-email'].forEach(id => {
+        const input = document.getElementById(id);
+        if (input) input.value = '';
+    });
+    const partyType = document.getElementById('pces-user-search-party-type');
+    if (partyType) partyType.value = '';
+
+    pcesUserCache = [];
+    pcesSelectedUserRecord = null;
+    pcesUserMode = 'view';
+    clearPcesUserForm();
+
+    const body = document.getElementById('pces-user-list-body');
+    if (body) {
+        body.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:14px;">Enter search criteria and select Search.</td></tr>';
+    }
+
+    const batchResults = document.getElementById('pces-user-batch-results');
+    if (batchResults) batchResults.textContent = '';
+
+    document.getElementById('pces-user-search-last-name')?.focus();
 }
 
 async function searchPcesUsers() {
