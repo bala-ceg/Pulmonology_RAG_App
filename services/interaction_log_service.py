@@ -337,8 +337,9 @@ def log_interaction(log_dict: dict) -> None:
         pass
 
     def _insert() -> None:
-        # File archive is independent of DB health and runs off the request thread.
-        _write_interaction_log_file(log_dict)
+        # The PII-masked interaction payload is attached to Flask's request
+        # context and written inside the single service-usage JSON event by
+        # observability.after_request. Do not append a second legacy text record.
         if not _table_ensured.is_set():
             _ensure_interaction_table()
         if not _table_ensured.is_set():
