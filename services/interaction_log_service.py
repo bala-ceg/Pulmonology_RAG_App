@@ -224,8 +224,8 @@ def create_interaction_log(
 _table_ensured = threading.Event()
 
 # Plain-text interaction archive. Each request appends one readable record.
-_LOG_FILE_PATH = Path(__file__).resolve().parent.parent / "logs" / "llm_interactions.log"
-_FILE_LOG_LOCK = threading.Lock()
+# Shared append-only writer also used by request-level service usage events.
+from utils.llm_interactions_file import append_llm_interaction_entry
 
 
 def _write_interaction_log_file(log_dict: dict) -> None:
@@ -257,10 +257,7 @@ def _write_interaction_log_file(log_dict: dict) -> None:
             "",
         ]
 
-        _LOG_FILE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with _FILE_LOG_LOCK:
-            with _LOG_FILE_PATH.open("a", encoding="utf-8") as log_file:
-                log_file.write("\n".join(str(line) for line in lines) + "\n")
+        append_llm_interaction_entry("\n".join(str(line) for line in lines) + "\n")
     except Exception as exc:
         logger.warning("[INTERACTION_LOG] File write failed (non-critical): %s", exc)
 
