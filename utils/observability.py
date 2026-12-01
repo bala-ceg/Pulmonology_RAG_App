@@ -251,28 +251,10 @@ def init_observability(app: Flask) -> None:
 
     logger = logging.getLogger("observability")
 
-    # Dedicated, append-only usage log for the screen/action inventory.
-    # This is intentionally separate from the general ECS application log.
-    interaction_logger = logging.getLogger("llm_interactions")
-    interaction_logger.setLevel(logging.INFO)
-    interaction_logger.propagate = False
-    if not any(getattr(h, "_pces_interaction_handler", False) for h in interaction_logger.handlers):
-        try:
-            from logging.handlers import RotatingFileHandler
+    # Both usage events and legacy prompt/response records use one append-only
+    # writer. This avoids competing RotatingFileHandler/direct-append writers.
+    from utils.llm_interactions_file import append_llm_interaction_entry
 
-            default_log_path = os.path.abspath(
-                os.path.join(os.path.dirname(os.path.dirname(__file__)), "logs", "llm_interactions.log")
-            )
-            log_path = os.getenv("LLM_INTERACTIONS_LOG_FILE", default_log_path)
-            os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
-            interaction_handler = RotatingFileHandler(
-                log_path, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8"
-            )
-            interaction_handler.setFormatter(logging.Formatter("%(message)s"))
-            interaction_handler._pces_interaction_handler = True
-            interaction_logger.addHandler(interaction_handler)
-        except Exception:
-            logger.exception("Unable to initialise llm_interactions.log")
 
     # route -> inventory service/action/type. The action is stored as a
     # slug so service_name always follows {service_name}-{cmd-button-name}.
@@ -347,8 +329,8 @@ def init_observability(app: Flask) -> None:
                 "request_id": getattr(g, "_obs_request_id", ""),
             }
             try:
-                interaction_logger.info(
-                    json.dumps(usage_record, ensure_ascii=False, separators=(",", ":"))
+                append_llm_interaction_entry(
+                    json.dumps(usage_record, ensure_ascii=False, separators=(",", ":")) + "\n"
                 )
             except Exception:
                 logger.exception("Failed to write usage event to llm_interactions.log")
