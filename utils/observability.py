@@ -328,9 +328,10 @@ def init_observability(app: Flask) -> None:
         usage_action = _usage_action(path)
         if usage_action:
             service_area, cmd_button_name, classifications = usage_action
-            base_service_name = re.sub(
-                r"[^a-z0-9]+", "-", os.getenv("SERVICE_NAME", "pces-rag-app").strip().lower()
-            ).strip("-") or "pces-rag-app"
+            # Required format: {service_name}-{cmd-button-name}.
+            # service_area identifies the UI service/screen, while the action
+            # slug identifies the command/button that initiated the operation.
+            base_service_name = re.sub(r"[^a-z0-9]+", "-", service_area.lower()).strip("-")
             service_name = f"{base_service_name}-{cmd_button_name}"
             usage_record = {
                 "@timestamp": datetime.now(timezone.utc).isoformat(),
