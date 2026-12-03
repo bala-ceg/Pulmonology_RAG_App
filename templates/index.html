@@ -6807,6 +6807,25 @@ function hideSharedClinicalFooterForDataApplets() {
     const chatPromptInput = document.getElementById('user-input');
     if (chatPromptInput) chatPromptInput.style.display = 'none';
 
+    // Keep the shared action toolbar visible in EHR mode; only the free-text
+    // chat prompt is removed. Explicitly restore each action button in case a
+    // previous view left an inline display state behind.
+    const chatInputBar = document.querySelector('.chat-input');
+    if (chatInputBar) chatInputBar.style.display = 'flex';
+
+    [
+        'send-btn',
+        'plain-english-btn',
+        'save-btn',
+        'voice-btn',
+        'stop-btn',
+        'yodha-listen-btn',
+        'translation-btn'
+    ].forEach(id => {
+        const button = document.getElementById(id);
+        if (button) button.style.display = 'inline-flex';
+    });
+
     const clinicalAiResponseBar =
         document.querySelector('.allergy-bar');
 
@@ -11129,6 +11148,21 @@ function escapeEntityHtml(value) {
 function backToChat() {
     const chatPromptInput = document.getElementById('user-input');
     if (chatPromptInput) chatPromptInput.style.display = '';
+
+    const chatInputBar = document.querySelector('.chat-input');
+    if (chatInputBar) chatInputBar.style.display = '';
+    [
+        'send-btn',
+        'plain-english-btn',
+        'save-btn',
+        'voice-btn',
+        'stop-btn',
+        'yodha-listen-btn',
+        'translation-btn'
+    ].forEach(id => {
+        const button = document.getElementById(id);
+        if (button) button.style.display = '';
+    });
 
     ['entity-data-panel', 'doctor-schedule-panel', 'patient-scheduling-panel', 'patient-encounter-panel'].forEach(id => {
         const el = document.getElementById(id);
