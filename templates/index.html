@@ -3197,7 +3197,8 @@
 
 /* Detail section */
 .entity-detail-area {
-    flex: 0 0 190px;
+    flex: 0 0 260px;
+    min-height: 260px;
     padding: 8px 20px;
     overflow: auto;
 }
@@ -4748,7 +4749,7 @@
                     id="doctor-data-tab"
                     class="section-btn entity-data-tab"
                     onclick="requireAuth(() => { setActiveEntityDataTab('doctor-data-tab'); loadEntityDataset('doctor'); syncEhrAiToggleLabel(); })">
-                    Doctor
+                    Doctors
                 </button>
 
                 <button
@@ -16009,6 +16010,11 @@ async function onboardSelectedPcesUser() {
             const pcesUserOnboardingTab = document.getElementById('pces-admin-user-onboarding-tab');
             const schedulingTab = document.getElementById('patient-scheduling-tab');
             const entityDataTabsBox = document.querySelector('.entity-data-tabs-box');
+            const patientDataTab = document.getElementById('patient-data-tab');
+            const doctorDataTab = document.getElementById('doctor-data-tab');
+            const patientDoctorTab = document.getElementById('patient-doctor-tab');
+            const doctorPatientTab = document.getElementById('doctor-patient-tab');
+            const doctorScheduleTab = document.getElementById('doctor-schedule-tab');
             const sidebarBottom = document.querySelector('.sidebar-bottom');
 
             // This name-based exception controls sidebar presentation only; backend authorization
@@ -16041,6 +16047,20 @@ async function onboardSelectedPcesUser() {
             }
             if (pcesUserOnboardingTab) {
                 pcesUserOnboardingTab.style.display = isPcesAdmin ? 'block' : 'none';
+            }
+
+            // Section 6 access:
+            // DOCTOR      -> Patients + My Schedule
+            // OFFICE_ADMIN -> Patient-Doctor + Doctor-Patient + Patients + Doctors
+            // Other roles retain the existing Section 6 defaults.
+            const isDoctor = partyType === 'DOCTOR'
+                || (!isNurse && !isAdmin && !isPcesAdmin && !partyType);
+            if (isDoctor) {
+                [patientDataTab, doctorScheduleTab].forEach(show);
+                [doctorDataTab, patientDoctorTab, doctorPatientTab].forEach(hide);
+            } else if (isAdmin) {
+                [patientDataTab, doctorDataTab, patientDoctorTab, doctorPatientTab].forEach(show);
+                hide(doctorScheduleTab);
             }
 
             // Scheduling is visible only to OFFICE_ADMIN users.
