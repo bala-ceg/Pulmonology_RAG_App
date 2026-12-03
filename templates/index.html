@@ -6799,6 +6799,41 @@ let selectedSchedulingHospitalName = '';
 let selectedSchedulingTenantId = null;
 
 
+// Disable the shared chat action buttons while an EHR/admin applet is active.
+// Preserve each button's prior disabled state so returning to Chat does not
+// accidentally enable an action that was disabled for another reason.
+function setEhrActionButtonsDisabled(disabled) {
+    const actionButtonIds = [
+        'send-btn',
+        'plain-english-btn',
+        'save-btn',
+        'voice-btn',
+        'stop-btn',
+        'yodha-listen-btn',
+        'translation-btn'
+    ];
+
+    actionButtonIds.forEach(id => {
+        const button = document.getElementById(id);
+        if (!button) return;
+
+        if (disabled) {
+            if (button.dataset.ehrPreviousDisabled === undefined) {
+                button.dataset.ehrPreviousDisabled = button.disabled ? 'true' : 'false';
+            }
+            button.disabled = true;
+            button.setAttribute('aria-disabled', 'true');
+        } else {
+            const previous = button.dataset.ehrPreviousDisabled;
+            if (previous !== undefined) {
+                button.disabled = previous === 'true';
+                delete button.dataset.ehrPreviousDisabled;
+            }
+            button.removeAttribute('aria-disabled');
+        }
+    });
+}
+
 // Hide the shared Patient History / Medical Problem footer while any of the
 // six Patient / Doctor Data applets is active.
 function hideSharedClinicalFooterForDataApplets() {
@@ -6806,6 +6841,8 @@ function hideSharedClinicalFooterForDataApplets() {
     // action buttons available, but remove the "Type your message..." field.
     const chatPromptInput = document.getElementById('user-input');
     if (chatPromptInput) chatPromptInput.style.display = 'none';
+
+    setEhrActionButtonsDisabled(true);
 
     // Keep the shared action toolbar visible in EHR mode; only the free-text
     // chat prompt is removed. Explicitly restore each action button in case a
@@ -11148,6 +11185,8 @@ function escapeEntityHtml(value) {
 function backToChat() {
     const chatPromptInput = document.getElementById('user-input');
     if (chatPromptInput) chatPromptInput.style.display = '';
+
+    setEhrActionButtonsDisabled(false);
 
     const chatInputBar = document.querySelector('.chat-input');
     if (chatInputBar) chatInputBar.style.display = '';
