@@ -6802,6 +6802,11 @@ let selectedSchedulingTenantId = null;
 // Hide the shared Patient History / Medical Problem footer while any of the
 // six Patient / Doctor Data applets is active.
 function hideSharedClinicalFooterForDataApplets() {
+    // EHR applets do not accept free-form chat prompts. Keep the adjacent
+    // action buttons available, but remove the "Type your message..." field.
+    const chatPromptInput = document.getElementById('user-input');
+    if (chatPromptInput) chatPromptInput.style.display = 'none';
+
     const clinicalAiResponseBar =
         document.querySelector('.allergy-bar');
 
@@ -11122,6 +11127,9 @@ function escapeEntityHtml(value) {
 // Patient/Doctor Data admin panels. Added so the ported admin feature has a
 // way back to chat (the source files didn't provide one).
 function backToChat() {
+    const chatPromptInput = document.getElementById('user-input');
+    if (chatPromptInput) chatPromptInput.style.display = '';
+
     ['entity-data-panel', 'doctor-schedule-panel', 'patient-scheduling-panel', 'patient-encounter-panel'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
@@ -14551,6 +14559,9 @@ function hideTenantManagementPanel() {
 }
 
 function hideClinicalMainPanelsForTenant() {
+    const chatPromptInput = document.getElementById('user-input');
+    if (chatPromptInput) chatPromptInput.style.display = 'none';
+
     const chatMessages = document.getElementById('chat-messages');
     if (chatMessages) chatMessages.style.display = 'none';
 
