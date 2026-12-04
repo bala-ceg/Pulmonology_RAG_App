@@ -5264,6 +5264,14 @@ def pces_admin_user_hospitals():
     if auth_error:
         return auth_error
     name = (request.args.get("name") or "").strip()
+    patient_id = (request.args.get("patient_id") or "").strip()
+    if not patient_id:
+        return jsonify({"error": "Select a patient to view affiliated hospitals"}), 400
+    try:
+        patient_uuid = uuid.UUID(patient_id)
+    except ValueError:
+        return jsonify({"error": "Invalid patient_id"}), 400
+
     try:
         with _ehr_conn() as conn:
             with conn.cursor() as cursor:
@@ -5280,8 +5288,16 @@ def pces_admin_user_hospitals():
                       AND COALESCE(p.is_active, TRUE) = TRUE
                       AND COALESCE(t.is_active, TRUE) = TRUE
                       AND t.status = 'ACTIVE'
+                      AND EXISTS (
+                          SELECT 1
+                          FROM ehr_ccm_schema.p_party_tenant ppt
+                          WHERE ppt.party_id = %s
+                            AND ppt.tenant_id = t.tenant_id
+                            AND COALESCE(ppt.is_active, TRUE) = TRUE
+                            AND ppt.status = 'ACTIVE'
+                      )
                 """
-                params = []
+                params = [patient_uuid]
                 if name:
                     sql += " AND p.name ILIKE %s"
                     params.append(f"%{name}%")
