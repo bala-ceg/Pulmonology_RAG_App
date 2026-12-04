@@ -34,6 +34,7 @@ import json
 import re
 import threading
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -316,6 +317,92 @@ def _ensure_interaction_table() -> None:
         logger.debug("[INTERACTION_LOG] table ensure failed (non-critical): %s", exc)
 
 
+def _normalise_uuid(value: Any) -> str | None:
+    """Return a canonical UUID string, or None for missing/invalid identifiers."""
+    if value in (None, ""):
+        return None
+    try:
+        return str(uuid.UUID(str(value).strip()))
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def _record_llm_usage_events(log_dict: dict) -> None:
+    """Insert input/output token usage rows into p_usage_event.
+
+    The composite doctor/tenant FK is mandatory. Hospital and patient IDs are
+    optional FKs and are stored only when valid UUIDs are available.
+    """
+    tenant_id = _normalise_uuid(log_dict.get("tenant_id"))
+    doctor_id = _normalise_uuid(log_dict.get("doctor_id"))
+    if not tenant_id or not doctor_id:
+        logger.warning(
+            "[USAGE_EVENT] Skipping LLM usage insert: valid tenant_id and doctor_id are required"
+        )
+        return
+
+    hospital_id = _normalise_uuid(log_dict.get("hospital_id"))
+    patient_id = _normalise_uuid(log_dict.get("patient_id"))
+    model_name = str(log_dict.get("model_name") or "").strip() or None
+    model_lower = (model_name or "").lower()
+    if "gemini" in model_lower:
+        provider = "Gemini"
+    elif "soniox" in model_lower:
+        provider = "Soniox"
+    elif "azure" in model_lower:
+        provider = "Azure"
+    else:
+        provider = "OpenAI"
+
+    try:
+        occurred_at = datetime.fromisoformat(
+            str(log_dict.get("timestamp") or datetime.now(timezone.utc).isoformat())
+        )
+        if occurred_at.tzinfo is None:
+            occurred_at = occurred_at.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        occurred_at = datetime.now(timezone.utc)
+    recorded_at = datetime.now(timezone.utc)
+
+    token_rows = (
+        ("InPutTokens", max(0, int(log_dict.get("tokens_input") or 0))),
+        ("OutputTokens", max(0, int(log_dict.get("tokens_output") or 0))),
+    )
+    token_rows = tuple((unit, quantity) for unit, quantity in token_rows if quantity > 0)
+    if not token_rows:
+        logger.info("[USAGE_EVENT] No positive LLM token quantities to insert")
+        return
+
+    try:
+        from services.db_service import get_connection
+        with get_connection() as conn:
+            with conn.cursor() as cursor:
+                for unit, quantity in token_rows:
+                    cursor.execute(
+                        """
+                        INSERT INTO p_usage_event (
+                            tenant_id, doctor_id, occurred_at, recorded_at,
+                            usage_type, quantity, unit, provider, model_name,
+                            request_id, idempotency_key, metadata,
+                            hospital_id, patient_id
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s,
+                                  NULL, NULL, NULL, %s, %s)
+                        """,
+                        (
+                            tenant_id, doctor_id, occurred_at, recorded_at,
+                            "LLM", quantity, unit, provider, model_name,
+                            hospital_id, patient_id,
+                        ),
+                    )
+            conn.commit()
+        logger.info(
+            "[USAGE_EVENT] Inserted %d LLM token usage row(s) for doctor=%s tenant=%s",
+            len(token_rows), doctor_id, tenant_id,
+        )
+    except Exception as exc:
+        logger.exception("[USAGE_EVENT] LLM usage insert failed: %s", exc)
+
+
 def log_interaction(log_dict: dict) -> None:
     """Append a text record and persist to PostgreSQL in a background daemon thread.
 
@@ -329,14 +416,25 @@ def log_interaction(log_dict: dict) -> None:
     # writes its service-usage JSON event. create_interaction_log() already
     # masks prompt/response PII and caps their stored lengths.
     try:
-        from flask import g, has_request_context
+        from flask import g, has_request_context, session
         if has_request_context():
-            g._llm_interaction_details = dict(log_dict or {})
+            interaction_details = dict(log_dict or {})
+            identity = session.get("pces_identity") or {}
+            interaction_details.setdefault(
+                "hospital_id",
+                identity.get("hospital_id") or identity.get("organization_party_id") or "",
+            )
+            log_dict = interaction_details
+            g._llm_interaction_details = interaction_details
     except Exception:
         # File/DB interaction logging must remain usable outside Flask requests.
         pass
 
     def _insert() -> None:
+        # Usage accounting is independent of the optional interaction_log table.
+        # It must still run when that legacy table cannot be created.
+        _record_llm_usage_events(log_dict)
+
         # The PII-masked interaction payload is attached to Flask's request
         # context and written inside the single service-usage JSON event by
         # observability.after_request. Do not append a second legacy text record.
