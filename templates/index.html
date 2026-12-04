@@ -3107,15 +3107,17 @@
     flex: 1;
     min-height: 0;
     flex-direction: column;
+    justify-content: flex-start;
     background: #fff;
     border: 1px solid #111;
-    overflow: hidden;
+    overflow: auto;
 }
 
-/* Top list */
+/* Keep the patient/doctor list at its content height instead of stretching
+   to fill the entire panel and pushing the detail section to the bottom. */
 .entity-list-area {
-    flex: 1;
-    min-height: 150px;
+    flex: 0 0 auto;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     border-bottom: 2px solid #111;
@@ -3130,10 +3132,11 @@
 }
 
 .entity-table-wrapper {
-    flex: 1;
+    flex: 0 0 auto;
     min-height: 0;
+    max-height: 320px;
 
-    /* horizontal + vertical scrolling */
+    /* Horizontal + vertical scrolling when the list exceeds the available height. */
     overflow: auto;
 }
 
@@ -3197,9 +3200,10 @@
 
 /* Detail section */
 .entity-detail-area {
-    flex: 0 0 260px;
-    min-height: 260px;
-    padding: 16px 20px 8px;
+    flex: 0 0 auto;
+    min-height: 0;
+    margin-top: 12px;
+    padding: 8px 20px 12px;
     overflow: auto;
 }
 
