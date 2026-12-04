@@ -3231,30 +3231,41 @@
     overflow: auto;
 }
 
-/* Patient table -> action buttons -> divider -> Patient Details -> fields. */
-#entity-detail-area > .entity-action-bar {
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    padding-bottom: 12px;
-    margin: 0 0 12px;
-    border-bottom: 2px solid #111;
-}
-
-#entity-detail-area > .entity-action-bar .entity-action-left {
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    margin-left: auto;
-}
-
+/* Patient table -> centered Patient Details heading -> divider
+   -> right-aligned actions -> detail fields, matching the supplied layout. */
 #entity-detail-area > #entity-detail-title {
     position: static;
     transform: none;
     width: auto;
     max-width: none;
-    margin: 0 0 12px;
+    margin: 0;
+    padding: 0 0 7px;
     text-align: center;
+    border-bottom: 2px solid #111;
+}
+
+#entity-detail-area > .entity-action-bar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    padding-top: 8px;
+    margin: 0 0 8px;
+    border: 0;
+}
+
+#entity-detail-area > .entity-action-bar .entity-action-left {
+    display: flex;
+    justify-content: flex-end;
+    gap: 16px;
+    margin-left: auto;
+}
+
+#entity-detail-area > .entity-details-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(190px, 210px));
+    gap: 20px;
+    min-width: 0;
+    align-items: start;
 }
 
 .entity-detail-title {
@@ -5131,7 +5142,11 @@
     <div 
     id="entity-detail-area"
     class="entity-detail-area">
-<!-- Patient detail actions: positioned below the patient table and above the details. -->
+<!-- Patient Details heading and divider, followed by right-aligned actions. -->
+    <div id="entity-detail-title" class="entity-detail-title">
+        Select a record above to view details
+    </div>
+
     <div class="entity-action-bar">
         <div class="entity-action-left">
             <button
@@ -5155,10 +5170,6 @@
                 Save
             </button>
         </div>
-    </div>
-
-    <div id="entity-detail-title" class="entity-detail-title">
-        Select a record above to view details
     </div>
 
         <div class="entity-details-grid">
