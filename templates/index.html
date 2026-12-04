@@ -3149,19 +3149,24 @@
 
 /* Match the original patient-list layout: distribute all columns across
    the full table width from S No through Zip, rather than bunching them. */
+/* Leave the same narrow inset visible at the left and right edges of
+   the patient table, as marked by the red side guides in the reference. */
+#entity-data-panel > .entity-list-area > .entity-table-wrapper {
+    width: auto;
+    margin-left: 12px;
+    margin-right: 12px;
+}
+
 #entity-data-panel > .entity-list-area > .entity-table-wrapper > .entity-table {
     width: 100%;
     min-width: 1150px;
     table-layout: fixed;
-    border-collapse: separate;
-    border-spacing: 6px 0;
+    border-collapse: collapse;
 }
 
 #entity-data-panel > .entity-list-area > .entity-table-wrapper > .entity-table th,
 #entity-data-panel > .entity-list-area > .entity-table-wrapper > .entity-table td {
     box-sizing: border-box;
-    padding-left: 12px;
-    padding-right: 12px;
     overflow: hidden;
     text-overflow: ellipsis;
 }
