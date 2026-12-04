@@ -3147,6 +3147,21 @@
     font-size: 12px;
 }
 
+/* Match the original patient-list layout: distribute all columns across
+   the full table width from S No through Zip, rather than bunching them. */
+#entity-data-panel > .entity-list-area > .entity-table-wrapper > .entity-table {
+    width: 100%;
+    min-width: 1150px;
+    table-layout: fixed;
+}
+
+#entity-data-panel > .entity-list-area > .entity-table-wrapper > .entity-table th,
+#entity-data-panel > .entity-list-area > .entity-table-wrapper > .entity-table td {
+    box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .entity-table th {
     position: sticky;
     top: 0;
@@ -5066,6 +5081,19 @@
 
             <table class="entity-table">
 
+                <colgroup>
+                    <col style="width:3%;">
+                    <col style="width:12%;">
+                    <col style="width:8%;">
+                    <col style="width:8%;">
+                    <col style="width:15%;">
+                    <col style="width:19%;">
+                    <col style="width:10%;">
+                    <col style="width:8%;">
+                    <col style="width:6%;">
+                    <col style="width:7%;">
+                    <col style="width:4%;">
+                </colgroup>
                 <thead>
                     <tr>
                         <th>S No</th>
