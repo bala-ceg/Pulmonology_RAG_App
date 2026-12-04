@@ -3375,14 +3375,24 @@
 }
 .entity-action-bar {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
     align-items: center;
+    position: relative;
     margin-bottom: 8px;
 }
 
 .entity-action-left {
     display: flex;
     gap: 10px;
+    margin-left: auto;
+}
+
+.entity-action-bar .entity-action-title {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 45%;
 }
 
 .entity-action-title {
@@ -4419,6 +4429,10 @@
         /* PCES Admin - Hospital User Management */
         .pces-user-admin-card { border:1px solid #222; background:#fff; padding:12px; }
         .pces-user-admin-header { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+        #pces-admin-user-onboarding-panel > .pces-user-admin-card:nth-child(2) { display:none !important; }
+        #pces-admin-user-onboarding-panel .pces-user-admin-header .entity-list-title { border-bottom:0 !important; }
+        #pces-admin-user-onboarding-panel > .pces-user-admin-card:first-child { flex:0 0 auto; }
+        #pces-admin-user-onboarding-panel > .pces-user-admin-card:first-child .entity-table-wrapper { max-height:230px; }
         .pces-user-admin-search-row, .pces-user-admin-actions, .pces-user-search-toolbar { display:flex; align-items:center; gap:8px; }
         .pces-user-admin-search-row input, .pces-user-search-toolbar input { min-width:220px; padding:6px 8px; border:1px solid #aaa; }
         .pces-user-search-toolbar { margin:0 0 10px; font-size:12px; }
@@ -5649,7 +5663,7 @@
 
     <div class="pces-user-admin-card">
         <div class="pces-user-admin-header">
-            <div class="entity-list-title" style="margin:0; flex:1;">List of Hospitals</div>
+            <div class="entity-list-title" style="margin:0; flex:1;">Affiliated Hospitals</div>
             <div class="pces-user-admin-search-row">
                 <input id="pces-user-hospital-search" type="text" maxlength="200"
                        placeholder="Hospital Name"
@@ -6837,52 +6851,26 @@ function setEhrActionButtonsDisabled(disabled) {
 // Hide the shared Patient History / Medical Problem footer while any of the
 // six Patient / Doctor Data applets is active.
 function hideSharedClinicalFooterForDataApplets() {
-    // EHR applets do not accept free-form chat prompts. Keep the adjacent
-    // action buttons available, but remove the "Type your message..." field.
+    // Non-AI screens must not show the chat prompt or its action toolbar.
+    const chatInputBar = document.querySelector('.chat-input');
+    if (chatInputBar) chatInputBar.style.display = 'none';
+
     const chatPromptInput = document.getElementById('user-input');
     if (chatPromptInput) chatPromptInput.style.display = 'none';
 
+    const voicePreview = document.getElementById('voice-preview');
+    if (voicePreview) voicePreview.style.display = 'none';
+
     setEhrActionButtonsDisabled(true);
 
-    // Keep the shared action toolbar visible in EHR mode; only the free-text
-    // chat prompt is removed. Explicitly restore each action button in case a
-    // previous view left an inline display state behind.
-    const chatInputBar = document.querySelector('.chat-input');
-    if (chatInputBar) chatInputBar.style.display = 'flex';
+    const clinicalAiResponseBar = document.querySelector('.allergy-bar');
+    if (clinicalAiResponseBar) clinicalAiResponseBar.style.display = 'none';
 
-    [
-        'send-btn',
-        'plain-english-btn',
-        'save-btn',
-        'voice-btn',
-        'stop-btn',
-        'yodha-listen-btn',
-        'translation-btn'
-    ].forEach(id => {
-        const button = document.getElementById(id);
-        if (button) button.style.display = 'inline-flex';
-    });
+    const medicalHistory = document.querySelector('.medical-history-panel');
+    if (medicalHistory) medicalHistory.style.display = 'none';
 
-    const clinicalAiResponseBar =
-        document.querySelector('.allergy-bar');
-
-    if (clinicalAiResponseBar) {
-        clinicalAiResponseBar.style.display = 'none';
-    }
-
-    const medicalHistory =
-        document.querySelector('.medical-history-panel');
-
-    if (medicalHistory) {
-        medicalHistory.style.display = 'none';
-    }
-
-    const problemRow =
-        document.querySelector('.problem-row');
-
-    if (problemRow) {
-        problemRow.style.display = 'none';
-    }
+    const problemRow = document.querySelector('.problem-row');
+    if (problemRow) problemRow.style.display = 'none';
 }
 
 
@@ -11190,18 +11178,8 @@ function backToChat() {
 
     const chatInputBar = document.querySelector('.chat-input');
     if (chatInputBar) chatInputBar.style.display = '';
-    [
-        'send-btn',
-        'plain-english-btn',
-        'save-btn',
-        'voice-btn',
-        'stop-btn',
-        'yodha-listen-btn',
-        'translation-btn'
-    ].forEach(id => {
-        const button = document.getElementById(id);
-        if (button) button.style.display = '';
-    });
+    const voicePreview = document.getElementById('voice-preview');
+    if (voicePreview) voicePreview.style.display = '';
 
     ['entity-data-panel', 'doctor-schedule-panel', 'patient-scheduling-panel', 'patient-encounter-panel'].forEach(id => {
         const el = document.getElementById(id);
@@ -15630,10 +15608,23 @@ async function loadPcesUserRoles() {
 async function loadPcesUserHospitals(searchName = '') {
     const body = document.getElementById('pces-user-hospital-body');
     if (!body) return;
-    body.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:14px;">Loading hospitals...</td></tr>';
-    const q = searchName ? `?name=${encodeURIComponent(searchName)}` : '';
+
+    const patientId = window.selectedPatientId
+        || sessionStorage.getItem('pces_patient_id')
+        || (currentEntityRecord && (currentEntityRecord.patient_id || currentEntityRecord.party_id));
+
+    if (!patientId) {
+        body.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:14px;">Select a patient first to view affiliated hospitals.</td></tr>';
+        pcesUserHospitalCache = [];
+        pcesSelectedUserHospital = null;
+        return;
+    }
+
+    body.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:14px;">Loading affiliated hospitals...</td></tr>';
+    const params = new URLSearchParams({ patient_id: patientId });
+    if (searchName) params.set('name', searchName);
     try {
-        const response = await fetch(`/api/pces-admin/user-management/hospitals${q}`);
+        const response = await fetch(`/api/pces-admin/user-management/hospitals?${params.toString()}`);
         const rows = await response.json();
         if (!response.ok) throw new Error(rows.error || `HTTP ${response.status}`);
         if (!Array.isArray(rows)) throw new Error(rows.error || 'Unexpected hospital response from EHR API');
