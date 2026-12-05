@@ -3754,7 +3754,7 @@ def get_scheduling_nurses():
 
                 cursor.execute(
                     """
-                    SELECT
+                    SELECT DISTINCT
                         p.party_id,
                         p.first_name,
                         p.middle_name,
@@ -3764,17 +3764,22 @@ def get_scheduling_nurses():
                     FROM ehr_ccm_schema.p_party p
                     JOIN ehr_ccm_schema.p_party_tenant pt
                       ON pt.party_id = p.party_id
-                    WHERE p.party_type = 'NURSE'
+                    WHERE UPPER(BTRIM(COALESCE(p.party_type, ''))) = 'NURSE'
                       AND COALESCE(p.is_active, TRUE) = TRUE
                       AND CAST(pt.tenant_id AS TEXT) = %s
                       AND COALESCE(pt.is_active, TRUE) = TRUE
-                      AND pt.status = 'ACTIVE'
+                      AND UPPER(BTRIM(COALESCE(pt.status, ''))) = 'ACTIVE'
                     ORDER BY p.last_name, p.first_name
-                    LIMIT 100
+                    LIMIT 500
                     """,
                     (tenant_id,),
                 )
                 rows = cursor.fetchall()
+                logger.info(
+                    "[SCHEDULING] Loaded %d active nurse(s) for tenant %s",
+                    len(rows),
+                    tenant_id,
+                )
 
         return jsonify([
             {
