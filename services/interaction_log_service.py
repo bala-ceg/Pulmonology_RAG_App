@@ -403,23 +403,35 @@ def _record_llm_usage_events(log_dict: dict) -> None:
         with psycopg.connect(**ehr_kwargs) as conn:
             with conn.cursor() as cursor:
                 for unit, quantity in token_rows:
-                    idempotency_key = f"{request_id}:{token_units[unit]}"
+                    # The database requires both usage_event_id and idempotency_key.
+                    # Use a fresh UUID for the row ID and a deterministic UUIDv5
+                    # for idempotency so retries of the same request/unit do not
+                    # create duplicate usage records.
+                    usage_event_id = str(uuid.uuid4())
+                    idempotency_key = str(
+                        uuid.uuid5(
+                            uuid.NAMESPACE_URL,
+                            f"pces:p_usage_event:{tenant_id}:{request_id}:{unit}",
+                        )
+                    )
                     cursor.execute(
                         """
                         INSERT INTO ehr_ccm_schema.p_usage_event (
-                            tenant_id, doctor_id, occurred_at, recorded_at,
-                            usage_type, quantity, unit, provider, model_name,
+                            usage_event_id, tenant_id, doctor_id,
+                            occurred_at, recorded_at, usage_type,
+                            quantity, unit, provider, model_name,
                             request_id, idempotency_key, metadata,
                             hospital_id, patient_id
                         ) VALUES (
-                            %s, %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s, %s, %s, %s,
                             %s, %s, %s, %s, %s, %s, %s
                         )
                         ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
                         """,
                         (
-                            tenant_id, doctor_id, occurred_at, recorded_at,
-                            "LLM", quantity, unit, provider, model_name,
+                            usage_event_id, tenant_id, doctor_id,
+                            occurred_at, recorded_at, "LLM",
+                            quantity, unit, provider, model_name,
                             request_id, idempotency_key, None,
                             hospital_id, patient_id,
                         ),
