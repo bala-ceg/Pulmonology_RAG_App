@@ -432,7 +432,11 @@ def _record_llm_usage_events(log_dict: dict) -> None:
                             usage_event_id, tenant_id, doctor_id,
                             occurred_at, recorded_at, "LLM",
                             quantity, unit, provider, model_name,
-                            request_id, idempotency_key, json.dumps({}),
+                            request_id, idempotency_key,
+                            json.dumps({
+                                "session_id": str(log_dict.get("session_id") or ""),
+                                "department": str(log_dict.get("department") or ""),
+                            }),
                             hospital_id, patient_id,
                         ),
                     )
