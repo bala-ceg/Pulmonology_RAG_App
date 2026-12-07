@@ -424,7 +424,7 @@ def _record_llm_usage_events(log_dict: dict) -> None:
                             hospital_id, patient_id
                         ) VALUES (
                             %s, %s, %s, %s, %s, %s, %s, %s,
-                            %s, %s, %s, %s, %s, %s, %s
+                            %s, %s, %s, %s, %s::jsonb, %s, %s
                         )
                         ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
                         """,
@@ -432,7 +432,7 @@ def _record_llm_usage_events(log_dict: dict) -> None:
                             usage_event_id, tenant_id, doctor_id,
                             occurred_at, recorded_at, "LLM",
                             quantity, unit, provider, model_name,
-                            request_id, idempotency_key, None,
+                            request_id, idempotency_key, json.dumps({}),
                             hospital_id, patient_id,
                         ),
                     )
