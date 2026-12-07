@@ -288,6 +288,15 @@ def init_observability(app: Flask) -> None:
             pass
         return ""
 
+    def _identity_uuid(*keys: str) -> str | None:
+        value = _identity_value(*keys)
+        if not value:
+            return None
+        try:
+            return str(uuid.UUID(value))
+        except (ValueError, TypeError, AttributeError):
+            return None
+
     def _persist_service_usage_event(record: dict[str, Any]) -> None:
         """Persist an application-level service event to the EHR/CCM database.
 
@@ -414,10 +423,10 @@ def init_observability(app: Flask) -> None:
             service_name = f"{base_service_name}-{cmd_button_name}"
             usage_record = {
                 "@timestamp": datetime.now(timezone.utc).isoformat(),
-                "hospital_id": _identity_value("hospital_id") or _identity_value("tenant_id"),
-                "tenant_id": _identity_value("tenant_id"),
-                "doctor_id": _identity_value("doctor_id", "p_doctor_id"),
-                "patient_id": _identity_value("patient_id", "p_patient_id"),
+                "hospital_id": _identity_uuid("hospital_id") or _identity_uuid("tenant_id"),
+                "tenant_id": _identity_uuid("tenant_id"),
+                "doctor_id": _identity_uuid("doctor_id", "p_doctor_id"),
+                "patient_id": _identity_uuid("patient_id", "p_patient_id"),
                 "service_name": service_name,
                 "service_area": service_area,
                 "cmd_button_name": cmd_button_name,
