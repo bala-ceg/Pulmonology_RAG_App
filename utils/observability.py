@@ -42,7 +42,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from flask import Flask, request, jsonify, g
+from flask import Flask, request, jsonify, g, session
 
 # ---------------------------------------------------------------------------
 # ANSI strip helper (werkzeug injects colour codes into messages)
@@ -251,6 +251,150 @@ def init_observability(app: Flask) -> None:
 
     logger = logging.getLogger("observability")
 
+    # Both usage events and legacy prompt/response records use one append-only
+    # writer. This avoids competing RotatingFileHandler/direct-append writers.
+    from utils.llm_interactions_file import append_llm_interaction_entry
+
+
+    # route -> inventory service/action/type. The action is stored as a
+    # slug so service_name always follows {service_name}-{cmd-button-name}.
+    usage_routes = {
+        "/data": ("main-chat", "generate", ["LLM"]),
+        "/plain_english": ("main-chat", "plain-english", ["LLM"]),
+        "/transcribe": ("main-chat-audio-input", "start-stop-recording", ["Data transaction"]),
+        "/transcribe_patient_notes": ("record-patient-notes", "start-stop-recording", ["Data transaction"]),
+        "/generate_summary": ("clinical-summary", "generate-summary", ["LLM"]),
+        "/transcribe_doctor_patient_conversation": ("doctor-patient-conversation", "start-stop-recording", ["Data transaction"]),
+        "/translate_audio": ("multilingual-conversation", "start-conversation", ["LLM"]),
+        "/generate_chat_pdf": ("main-chat-save-file", "save-pdf", ["Data transaction", "Data storage"]),
+        "/generate_patient_pdf": ("record-patient-notes-save-file", "save-pdf", ["Data transaction", "Data storage"]),
+        "/generate_conversation_pdf": ("doctor-patient-conversation-save-file", "save-pdf", ["Data transaction", "Data storage"]),
+        "/upload_adhoc_pdf": ("document-upload-adhoc-rag", "upload-files", ["Data transaction", "Data storage"]),
+    }
+
+    def _usage_action(path: str):
+        if path.startswith("/api/patient/") and path.endswith("/ai_summary"):
+            return "ehr-ai-patient-clinical-summary", "load-on-patient-selected", ["LLM"]
+        return usage_routes.get(path)
+
+    def _identity_value(*keys: str) -> str:
+        try:
+            identity = session.get("pces_identity") or {}
+            for key in keys:
+                value = identity.get(key) or session.get(key)
+                if value:
+                    return str(value).strip()
+        except Exception:
+            pass
+        return ""
+
+    def _identity_uuid(*keys: str) -> str | None:
+        value = _identity_value(*keys)
+        if not value:
+            return None
+        try:
+            return str(uuid.UUID(value))
+        except (ValueError, TypeError, AttributeError):
+            return None
+
+    def _persist_service_usage_event(record: dict[str, Any]) -> None:
+        """Persist an application-level service event to the EHR/CCM database.
+
+        This is intentionally separate from p_usage_event, which stores LLM
+        token quantities. Failed HTTP requests are persisted as well.
+        """
+        try:
+            import psycopg
+            from config import Config
+
+            kwargs = {
+                "host": Config.PG_TOOL_HOST,
+                "port": Config.PG_TOOL_PORT or "5432",
+                "dbname": Config.PG_TOOL_NAME,
+                "user": Config.PG_TOOL_USER,
+                "password": Config.PG_TOOL_PASSWORD,
+                "connect_timeout": 10,
+                "options": "-c search_path=ehr_ccm_schema,public",
+            }
+            if not all(kwargs.get(key) for key in ("host", "dbname", "user", "password")):
+                raise RuntimeError("EHR/CCM PG_TOOL database connection is not configured")
+
+            with psycopg.connect(**kwargs) as conn:
+                with conn.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS ehr_ccm_schema.p_service_usage_event (
+                            service_event_id UUID PRIMARY KEY,
+                            hospital_id UUID,
+                            tenant_id UUID,
+                            doctor_id UUID,
+                            patient_id UUID,
+                            occurred_at TIMESTAMPTZ NOT NULL,
+                            service_name VARCHAR(255) NOT NULL,
+                            service_area VARCHAR(255),
+                            cmd_button_name VARCHAR(255),
+                            event_type TEXT[],
+                            http_method VARCHAR(10),
+                            route TEXT,
+                            status_code INTEGER,
+                            duration_ms NUMERIC(12, 2),
+                            request_id UUID,
+                            metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+                            recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        )
+                        """
+                    )
+                    cursor.execute(
+                        """
+                        CREATE INDEX IF NOT EXISTS idx_p_service_usage_request
+                        ON ehr_ccm_schema.p_service_usage_event(request_id)
+                        """
+                    )
+                    cursor.execute(
+                        """
+                        CREATE INDEX IF NOT EXISTS idx_p_service_usage_hospital_date
+                        ON ehr_ccm_schema.p_service_usage_event(hospital_id, occurred_at)
+                        """
+                    )
+                    cursor.execute(
+                        """
+                        INSERT INTO ehr_ccm_schema.p_service_usage_event (
+                            service_event_id, hospital_id, tenant_id, doctor_id,
+                            patient_id, occurred_at, service_name, service_area,
+                            cmd_button_name, event_type, http_method, route,
+                            status_code, duration_ms, request_id, metadata
+                        ) VALUES (
+                            %s, %s, %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s, %s, %s, %s::jsonb
+                        )
+                        """,
+                        (
+                            str(uuid.uuid4()),
+                            record.get("hospital_id") or None,
+                            record.get("tenant_id") or None,
+                            record.get("doctor_id") or None,
+                            record.get("patient_id") or None,
+                            datetime.fromisoformat(record["@timestamp"]),
+                            record["service_name"],
+                            record.get("service_area"),
+                            record.get("cmd_button_name"),
+                            record.get("type") or [],
+                            record.get("http_method"),
+                            record.get("route"),
+                            record.get("status_code"),
+                            record.get("duration_ms"),
+                            record.get("request_id") or None,
+                            json.dumps(record.get("metadata") or {}),
+                        ),
+                    )
+                conn.commit()
+        except Exception:
+            logger.exception(
+                "Failed to persist service usage event request_id=%s route=%s",
+                record.get("request_id"),
+                record.get("route"),
+            )
+
     # ── before_request: stamp start time + request ID ──────────────────────
     @app.before_request
     def _before() -> None:
@@ -268,6 +412,48 @@ def init_observability(app: Flask) -> None:
         # Skip favicon / Chrome devtools noise
         if path in ("/favicon.ico",) or path.startswith("/.well-known/"):
             return response
+
+        usage_action = _usage_action(path)
+        if usage_action:
+            service_area, cmd_button_name, classifications = usage_action
+            # Required format: {service_name}-{cmd-button-name}.
+            # service_area identifies the UI service/screen, while the action
+            # slug identifies the command/button that initiated the operation.
+            base_service_name = re.sub(r"[^a-z0-9]+", "-", service_area.lower()).strip("-")
+            service_name = f"{base_service_name}-{cmd_button_name}"
+            usage_record = {
+                "@timestamp": datetime.now(timezone.utc).isoformat(),
+                "hospital_id": _identity_uuid("hospital_id") or _identity_uuid("tenant_id"),
+                "tenant_id": _identity_uuid("tenant_id"),
+                "doctor_id": _identity_uuid("doctor_id", "p_doctor_id"),
+                "patient_id": _identity_uuid("patient_id", "p_patient_id"),
+                "service_name": service_name,
+                "service_area": service_area,
+                "cmd_button_name": cmd_button_name,
+                "type": classifications,
+                "http_method": method,
+                "route": path,
+                "status_code": status,
+                "duration_ms": round(duration_ms, 2),
+                "request_id": getattr(g, "_obs_request_id", ""),
+            }
+
+            # The LLM interaction pipeline attaches its PII-masked legacy
+            # details to Flask g during this same request. Embed them in this
+            # service-usage event so one JSON record contains both views.
+            interaction_details = getattr(g, "_llm_interaction_details", None)
+            if interaction_details:
+                usage_record["interaction_details"] = interaction_details
+            # Preserve the existing JSON file record and also persist the
+            # structured service event in PostgreSQL.
+            try:
+                append_llm_interaction_entry(
+                    json.dumps(usage_record, ensure_ascii=False, separators=(",", ":")) + "\n"
+                )
+            except Exception:
+                logger.exception("Failed to write usage event to llm_interactions.log")
+
+            _persist_service_usage_event(usage_record)
 
         level = logging.WARNING if status >= 400 else logging.INFO
         logger.log(

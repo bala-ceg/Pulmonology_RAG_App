@@ -34,7 +34,9 @@ import json
 import re
 import threading
 import time
-from datetime import datetime, timezone
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from utils.error_handlers import get_logger
@@ -125,7 +127,7 @@ def _extract_token_usage(
 def create_interaction_log(
     *,
     session_id: str = "",
-    tenant_id: str = "",
+    tenant_id: str | None = None,
     doctor_id: str = "",
     patient_id: str | None = None,
     department: str = "",
@@ -155,11 +157,11 @@ def create_interaction_log(
     # Step 3 — Identifiers
     try:
         from config import Config as _Cfg
-        _tenant = tenant_id or _Cfg.TENANT_ID or "default"
+        _tenant = tenant_id if tenant_id is not None else (_Cfg.TENANT_ID or "default")
         _model = _Cfg.LLM_MODEL_NAME or "unknown"
         _env = getattr(_Cfg, "FLASK_ENV", None) or __import__("os").getenv("FLASK_ENV", "production")
     except Exception:
-        _tenant = tenant_id or "default"
+        _tenant = tenant_id if tenant_id is not None else "default"
         _model = "unknown"
         _env = "production"
 
@@ -222,6 +224,45 @@ def create_interaction_log(
 
 _table_ensured = threading.Event()
 
+# Plain-text interaction archive. Each request appends one readable record.
+# Shared append-only writer also used by request-level service usage events.
+from utils.llm_interactions_file import append_llm_interaction_entry
+
+
+def _write_interaction_log_file(log_dict: dict) -> None:
+    """Append one PII-masked interaction record without depending on PostgreSQL."""
+    try:
+        timestamp = log_dict.get("timestamp") or datetime.now(timezone.utc).isoformat()
+        end_dt = datetime.fromisoformat(timestamp)
+        if end_dt.tzinfo is None:
+            end_dt = end_dt.replace(tzinfo=timezone.utc)
+        latency_ms = max(0, int(log_dict.get("latency_ms") or 0))
+        start_dt = end_dt - timedelta(milliseconds=latency_ms)
+
+        lines = [
+            "=" * 60,
+            f"TENANT_ID: {log_dict.get('tenant_id', '')}",
+            f"DOCTOR_ID: {log_dict.get('doctor_id', '')}",
+            f"PATIENT_ID: {log_dict.get('patient_id', '')}",
+            f"START_TIME: {start_dt.strftime('%m%d%Y%H%M%S')}",
+            f"END_TIME:   {end_dt.strftime('%m%d%Y%H%M%S')}",
+            f"TOKEN_USAGE: {log_dict.get('tokens_total', 0)}",
+            f"STATUS: {'FAILED' if log_dict.get('error_flag') else 'SUCCESS'}",
+            "",
+            "PROMPT:",
+            log_dict.get("prompt", ""),
+            "",
+            "RESPONSE:",
+            log_dict.get("final_response", ""),
+            "=" * 60,
+            "",
+        ]
+
+        append_llm_interaction_entry("\n".join(str(line) for line in lines) + "\n")
+    except Exception as exc:
+        logger.warning("[INTERACTION_LOG] File write failed (non-critical): %s", exc)
+
+
 
 def _ensure_interaction_table() -> None:
     """Create interaction_log table if it does not exist yet.
@@ -276,8 +317,140 @@ def _ensure_interaction_table() -> None:
         logger.debug("[INTERACTION_LOG] table ensure failed (non-critical): %s", exc)
 
 
+def _normalise_uuid(value: Any) -> str | None:
+    """Return a canonical UUID string, or None for missing/invalid identifiers."""
+    if value in (None, ""):
+        return None
+    try:
+        return str(uuid.UUID(str(value).strip()))
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def _record_llm_usage_events(log_dict: dict) -> None:
+    """Insert input/output token usage rows into p_usage_event.
+
+    The composite doctor/tenant FK is mandatory. Hospital and patient IDs are
+    optional FKs and are stored only when valid UUIDs are available.
+    """
+    tenant_id = _normalise_uuid(log_dict.get("tenant_id"))
+    doctor_id = _normalise_uuid(log_dict.get("doctor_id"))
+    if not tenant_id or not doctor_id:
+        logger.warning(
+            "[USAGE_EVENT] Skipping LLM usage insert: valid tenant_id and doctor_id are required"
+        )
+        return
+
+    hospital_id = _normalise_uuid(log_dict.get("hospital_id"))
+    patient_id = _normalise_uuid(log_dict.get("patient_id"))
+    model_name = str(log_dict.get("model_name") or "").strip() or None
+    model_lower = (model_name or "").lower()
+    if "gemini" in model_lower:
+        provider = "Gemini"
+    elif "soniox" in model_lower:
+        provider = "Soniox"
+    elif "azure" in model_lower:
+        provider = "Azure"
+    else:
+        provider = "OpenAI"
+
+    try:
+        occurred_at = datetime.fromisoformat(
+            str(log_dict.get("timestamp") or datetime.now(timezone.utc).isoformat())
+        )
+        if occurred_at.tzinfo is None:
+            occurred_at = occurred_at.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        occurred_at = datetime.now(timezone.utc)
+    recorded_at = datetime.now(timezone.utc)
+
+    token_rows = (
+        ("InPutTokens", max(0, int(log_dict.get("tokens_input") or 0))),
+        ("OutputTokens", max(0, int(log_dict.get("tokens_output") or 0))),
+    )
+    token_rows = tuple((unit, quantity) for unit, quantity in token_rows if quantity > 0)
+    if not token_rows:
+        logger.info("[USAGE_EVENT] No positive LLM token quantities to insert")
+        return
+
+    # Usage events belong to the EHR/CCM database, not the primary DB_* database.
+    # Keep this connection separate from services.db_service.get_connection(), which
+    # is still used for the legacy interaction_log table.
+    try:
+        import psycopg
+        from config import Config
+
+        ehr_kwargs = {
+            "host": Config.PG_TOOL_HOST,
+            "port": Config.PG_TOOL_PORT or "5432",
+            "dbname": Config.PG_TOOL_NAME,
+            "user": Config.PG_TOOL_USER,
+            "password": Config.PG_TOOL_PASSWORD,
+            "connect_timeout": 10,
+            "options": "-c search_path=ehr_ccm_schema,public",
+        }
+        if not all(ehr_kwargs.get(key) for key in ("host", "dbname", "user", "password")):
+            raise RuntimeError(
+                "EHR usage-event database is not configured; set PG_TOOL_HOST, "
+                "PG_TOOL_NAME, PG_TOOL_USER and PG_TOOL_PASSWORD"
+            )
+
+        request_id = str(log_dict.get("request_id") or uuid.uuid4())
+        token_units = {
+            "InPutTokens": "input",
+            "OutputTokens": "output",
+        }
+        with psycopg.connect(**ehr_kwargs) as conn:
+            with conn.cursor() as cursor:
+                for unit, quantity in token_rows:
+                    # The database requires both usage_event_id and idempotency_key.
+                    # Use a fresh UUID for the row ID and a deterministic UUIDv5
+                    # for idempotency so retries of the same request/unit do not
+                    # create duplicate usage records.
+                    usage_event_id = str(uuid.uuid4())
+                    idempotency_key = str(
+                        uuid.uuid5(
+                            uuid.NAMESPACE_URL,
+                            f"pces:p_usage_event:{tenant_id}:{request_id}:{unit}",
+                        )
+                    )
+                    cursor.execute(
+                        """
+                        INSERT INTO ehr_ccm_schema.p_usage_event (
+                            usage_event_id, tenant_id, doctor_id,
+                            occurred_at, recorded_at, usage_type,
+                            quantity, unit, provider, model_name,
+                            request_id, idempotency_key, metadata,
+                            hospital_id, patient_id
+                        ) VALUES (
+                            %s, %s, %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s::jsonb, %s, %s
+                        )
+                        ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+                        """,
+                        (
+                            usage_event_id, tenant_id, doctor_id,
+                            occurred_at, recorded_at, "LLM",
+                            quantity, unit, provider, model_name,
+                            request_id, idempotency_key,
+                            json.dumps({
+                                "session_id": str(log_dict.get("session_id") or ""),
+                                "department": str(log_dict.get("department") or ""),
+                            }),
+                            hospital_id, patient_id,
+                        ),
+                    )
+            conn.commit()
+        logger.info(
+            "[USAGE_EVENT] Processed %d LLM token usage row(s) for request=%s doctor=%s tenant=%s",
+            len(token_rows), request_id, doctor_id, tenant_id,
+        )
+    except Exception as exc:
+        logger.exception("[USAGE_EVENT] LLM usage insert failed: %s", exc)
+
+
 def log_interaction(log_dict: dict) -> None:
-    """Persist an interaction log record to PostgreSQL in a background daemon thread.
+    """Append a text record and persist to PostgreSQL in a background daemon thread.
 
     Silently no-ops when PostgreSQL is unavailable — logging is non-critical
     and must never block or error the main request path.
@@ -285,8 +458,45 @@ def log_interaction(log_dict: dict) -> None:
     Args:
         log_dict: The dict produced by ``create_interaction_log()``.
     """
+    # Capture the same-request interaction data before the response middleware
+    # writes its service-usage JSON event. create_interaction_log() already
+    # masks prompt/response PII and caps their stored lengths.
+    try:
+        from flask import g, has_request_context, session
+        if has_request_context():
+            interaction_details = dict(log_dict or {})
+            identity = session.get("pces_identity") or {}
+            # Replace empty placeholders as well as missing values; setdefault()
+            # would preserve an existing empty string from the request payload.
+            if not interaction_details.get("hospital_id"):
+                interaction_details["hospital_id"] = (
+                    identity.get("hospital_id")
+                    or identity.get("organization_party_id")
+                    or ""
+                )
+            # Reuse the request ID generated by observability middleware so usage
+            # events can be correlated with the corresponding service-usage record.
+            interaction_details["request_id"] = (
+                getattr(g, "_obs_request_id", None) or str(uuid.uuid4())
+            )
+            log_dict = interaction_details
+            g._llm_interaction_details = interaction_details
+        else:
+            interaction_details = dict(log_dict or {})
+            interaction_details.setdefault("request_id", str(uuid.uuid4()))
+            log_dict = interaction_details
+    except Exception:
+        # File/DB interaction logging must remain usable outside Flask requests.
+        pass
 
     def _insert() -> None:
+        # Usage accounting is independent of the optional interaction_log table.
+        # It must still run when that legacy table cannot be created.
+        _record_llm_usage_events(log_dict)
+
+        # The PII-masked interaction payload is attached to Flask's request
+        # context and written inside the single service-usage JSON event by
+        # observability.after_request. Do not append a second legacy text record.
         if not _table_ensured.is_set():
             _ensure_interaction_table()
         if not _table_ensured.is_set():

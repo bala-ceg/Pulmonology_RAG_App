@@ -3107,15 +3107,17 @@
     flex: 1;
     min-height: 0;
     flex-direction: column;
+    justify-content: flex-start;
     background: #fff;
     border: 1px solid #111;
-    overflow: hidden;
+    overflow: auto;
 }
 
-/* Top list */
+/* Keep the patient/doctor list at its content height instead of stretching
+   to fill the entire panel and pushing the detail section to the bottom. */
 .entity-list-area {
-    flex: 1;
-    min-height: 150px;
+    flex: 0 0 auto;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     border-bottom: 2px solid #111;
@@ -3130,10 +3132,11 @@
 }
 
 .entity-table-wrapper {
-    flex: 1;
+    flex: 0 0 auto;
     min-height: 0;
+    max-height: 320px;
 
-    /* horizontal + vertical scrolling */
+    /* Horizontal + vertical scrolling when the list exceeds the available height. */
     overflow: auto;
 }
 
@@ -3142,6 +3145,30 @@
     min-width: 950px;
     border-collapse: collapse;
     font-size: 12px;
+}
+
+/* Match the original patient-list layout: distribute all columns across
+   the full table width from S No through Zip, rather than bunching them. */
+/* Leave the same narrow inset visible at the left and right edges of
+   the patient table, as marked by the red side guides in the reference. */
+#entity-data-panel > .entity-list-area > .entity-table-wrapper {
+    width: auto;
+    margin-left: 12px;
+    margin-right: 12px;
+}
+
+#entity-data-panel > .entity-list-area > .entity-table-wrapper > .entity-table {
+    width: 100%;
+    min-width: 1150px;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+#entity-data-panel > .entity-list-area > .entity-table-wrapper > .entity-table th,
+#entity-data-panel > .entity-list-area > .entity-table-wrapper > .entity-table td {
+    box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .entity-table th {
@@ -3197,9 +3224,48 @@
 
 /* Detail section */
 .entity-detail-area {
-    flex: 0 0 190px;
-    padding: 8px 20px;
+    flex: 0 0 auto;
+    min-height: 0;
+    margin-top: 12px;
+    padding: 8px 20px 12px;
     overflow: auto;
+}
+
+/* Patient table -> centered Patient Details heading -> divider
+   -> right-aligned actions -> detail fields, matching the supplied layout. */
+#entity-detail-area > #entity-detail-title {
+    position: static;
+    transform: none;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0 0 7px;
+    text-align: center;
+    border-bottom: 2px solid #111;
+}
+
+#entity-detail-area > .entity-action-bar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    padding-top: 8px;
+    margin: 0 0 8px;
+    border: 0;
+}
+
+#entity-detail-area > .entity-action-bar .entity-action-left {
+    display: flex;
+    justify-content: flex-end;
+    gap: 16px;
+    margin-left: auto;
+}
+
+#entity-detail-area > .entity-details-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(190px, 210px));
+    gap: 20px;
+    min-width: 0;
+    align-items: start;
 }
 
 .entity-detail-title {
@@ -3374,14 +3440,24 @@
 }
 .entity-action-bar {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
     align-items: center;
+    position: relative;
     margin-bottom: 8px;
 }
 
 .entity-action-left {
     display: flex;
     gap: 10px;
+    margin-left: auto;
+}
+
+.entity-action-bar .entity-action-title {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 45%;
 }
 
 .entity-action-title {
@@ -4418,6 +4494,10 @@
         /* PCES Admin - Hospital User Management */
         .pces-user-admin-card { border:1px solid #222; background:#fff; padding:12px; }
         .pces-user-admin-header { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+        #pces-admin-user-onboarding-panel > .pces-user-admin-card:nth-child(2) { display:none !important; }
+        #pces-admin-user-onboarding-panel .pces-user-admin-header .entity-list-title { border-bottom:0 !important; }
+        #pces-admin-user-onboarding-panel > .pces-user-admin-card:first-child { flex:0 0 auto; }
+        #pces-admin-user-onboarding-panel > .pces-user-admin-card:first-child .entity-table-wrapper { max-height:230px; }
         .pces-user-admin-search-row, .pces-user-admin-actions, .pces-user-search-toolbar { display:flex; align-items:center; gap:8px; }
         .pces-user-admin-search-row input, .pces-user-search-toolbar input { min-width:220px; padding:6px 8px; border:1px solid #aaa; }
         .pces-user-search-toolbar { margin:0 0 10px; font-size:12px; }
@@ -4748,7 +4828,7 @@
                     id="doctor-data-tab"
                     class="section-btn entity-data-tab"
                     onclick="requireAuth(() => { setActiveEntityDataTab('doctor-data-tab'); loadEntityDataset('doctor'); syncEhrAiToggleLabel(); })">
-                    Doctor
+                    Doctors
                 </button>
 
                 <button
@@ -4781,13 +4861,11 @@
                 </button>
             </div>
 
-            <!-- PCES Admin Services
-                 Phase 1: intentionally visible to all authenticated roles.
-                 Later this can be gated by pces_role == PCES_ADMIN. -->
+            <!-- PCES Admin Services: shown only to authenticated PCES_ADMIN users. -->
             <div
                 id="pces-admin-services-box"
                 class="sidebar-section-box"
-                style="display:block; margin-top: 8px;">
+                style="display:none; margin-top: 8px;">
                 <div class="sidebar-section-label">PCES Admin Services</div>
 
                 <button
@@ -5023,6 +5101,19 @@
 
             <table class="entity-table">
 
+                <colgroup>
+                    <col style="width:3%;">
+                    <col style="width:12%;">
+                    <col style="width:8%;">
+                    <col style="width:8%;">
+                    <col style="width:15%;">
+                    <col style="width:19%;">
+                    <col style="width:10%;">
+                    <col style="width:8%;">
+                    <col style="width:6%;">
+                    <col style="width:7%;">
+                    <col style="width:4%;">
+                </colgroup>
                 <thead>
                     <tr>
                         <th>S No</th>
@@ -5051,9 +5142,12 @@
     <div 
     id="entity-detail-area"
     class="entity-detail-area">
-<!-- Insert / Update / Save controls -->
-    <div class="entity-action-bar">
+<!-- Patient Details heading and divider, followed by right-aligned actions. -->
+    <div id="entity-detail-title" class="entity-detail-title">
+        Select a record above to view details
+    </div>
 
+    <div class="entity-action-bar">
         <div class="entity-action-left">
             <button
                 id="entity-insert-btn"
@@ -5068,20 +5162,14 @@
                 onclick="startEntityUpdate()">
                 Update
             </button>
+
+            <button
+                id="entity-save-btn"
+                class="entity-action-btn"
+                onclick="saveEntityRecord()">
+                Save
+            </button>
         </div>
-
-        <div id="entity-detail-title"
-             class="entity-detail-title entity-action-title">
-            Select a record above to view details
-        </div>
-
-        <button
-            id="entity-save-btn"
-            class="entity-action-btn"
-            onclick="saveEntityRecord()">
-            Save
-        </button>
-
     </div>
 
         <div class="entity-details-grid">
@@ -5650,7 +5738,7 @@
 
     <div class="pces-user-admin-card">
         <div class="pces-user-admin-header">
-            <div class="entity-list-title" style="margin:0; flex:1;">List of Hospitals</div>
+            <div class="entity-list-title" style="margin:0; flex:1;">Affiliated Hospitals</div>
             <div class="pces-user-admin-search-row">
                 <input id="pces-user-hospital-search" type="text" maxlength="200"
                        placeholder="Hospital Name"
@@ -5676,6 +5764,7 @@
                 <button type="button" class="entity-action-btn" onclick="deleteSelectedPcesUser()">Delete</button>
                 <button type="button" class="entity-action-btn" onclick="startPcesUserUpdate()">Update</button>
                 <button type="button" class="entity-action-btn" onclick="searchPcesUsers()">Search</button>
+                <button type="button" class="entity-action-btn" onclick="startNewPcesUserSearch()">New Search</button>
                 <button type="button" class="entity-action-btn" onclick="onboardSelectedPcesUser()">On Board</button>
                 <button id="pces-user-batch-btn" type="button" class="entity-action-btn" onclick="onboardPendingPcesUsers()">On Board All Pending</button>
             </div>
@@ -6577,6 +6666,7 @@
         const PCES_CONTEXT_FIELDS = [
             'g_doctor_ID', 'g_patient_ID', 'g_tenant_ID', 'g_lab_ID',
             'g_nurse_id', 'g_med_assist_id', 'g_office_admin_id', 'g_user_id',
+            'g_doctor_name', 'g_patient_name', 'g_hospital_name',
             'g_temp1_id', 'g_temp2_id', 'g_temp3_id'
         ];
 
@@ -6665,7 +6755,10 @@
             update: updatePcesContext,
             setPatientId: patientId => updatePcesContext({g_patient_ID: patientId}),
             setLabId: labId => updatePcesContext({g_lab_ID: labId}),
-            clearPatient: () => updatePcesContext({g_patient_ID: null}),
+            clearPatient: () => updatePcesContext({
+                g_patient_ID: null,
+                g_patient_name: null
+            }),
             clearLab: () => updatePcesContext({g_lab_ID: null})
         });
 
@@ -6678,6 +6771,11 @@
                 configurable: true,
                 get: () => window.PCES_CONTEXT.g_patient_ID,
                 set: value => updatePcesContext({g_patient_ID: value})
+            },
+            g_patient_name: {
+                configurable: true,
+                get: () => window.PCES_CONTEXT.g_patient_name,
+                set: value => updatePcesContext({g_patient_name: value})
             },
             g_tenant_ID: {
                 configurable: true,
@@ -6790,29 +6888,64 @@ let selectedSchedulingHospitalName = '';
 let selectedSchedulingTenantId = null;
 
 
+// Disable the shared chat action buttons while an EHR/admin applet is active.
+// Preserve each button's prior disabled state so returning to Chat does not
+// accidentally enable an action that was disabled for another reason.
+function setEhrActionButtonsDisabled(disabled) {
+    const actionButtonIds = [
+        'send-btn',
+        'plain-english-btn',
+        'save-btn',
+        'voice-btn',
+        'stop-btn',
+        'yodha-listen-btn',
+        'translation-btn'
+    ];
+
+    actionButtonIds.forEach(id => {
+        const button = document.getElementById(id);
+        if (!button) return;
+
+        if (disabled) {
+            if (button.dataset.ehrPreviousDisabled === undefined) {
+                button.dataset.ehrPreviousDisabled = button.disabled ? 'true' : 'false';
+            }
+            button.disabled = true;
+            button.setAttribute('aria-disabled', 'true');
+        } else {
+            const previous = button.dataset.ehrPreviousDisabled;
+            if (previous !== undefined) {
+                button.disabled = previous === 'true';
+                delete button.dataset.ehrPreviousDisabled;
+            }
+            button.removeAttribute('aria-disabled');
+        }
+    });
+}
+
 // Hide the shared Patient History / Medical Problem footer while any of the
 // six Patient / Doctor Data applets is active.
 function hideSharedClinicalFooterForDataApplets() {
-    const clinicalAiResponseBar =
-        document.querySelector('.allergy-bar');
+    // Non-AI screens must not show the chat prompt or its action toolbar.
+    const chatInputBar = document.querySelector('.chat-input');
+    if (chatInputBar) chatInputBar.style.display = 'none';
 
-    if (clinicalAiResponseBar) {
-        clinicalAiResponseBar.style.display = 'none';
-    }
+    const chatPromptInput = document.getElementById('user-input');
+    if (chatPromptInput) chatPromptInput.style.display = 'none';
 
-    const medicalHistory =
-        document.querySelector('.medical-history-panel');
+    const voicePreview = document.getElementById('voice-preview');
+    if (voicePreview) voicePreview.style.display = 'none';
 
-    if (medicalHistory) {
-        medicalHistory.style.display = 'none';
-    }
+    setEhrActionButtonsDisabled(true);
 
-    const problemRow =
-        document.querySelector('.problem-row');
+    const clinicalAiResponseBar = document.querySelector('.allergy-bar');
+    if (clinicalAiResponseBar) clinicalAiResponseBar.style.display = 'none';
 
-    if (problemRow) {
-        problemRow.style.display = 'none';
-    }
+    const medicalHistory = document.querySelector('.medical-history-panel');
+    if (medicalHistory) medicalHistory.style.display = 'none';
+
+    const problemRow = document.querySelector('.problem-row');
+    if (problemRow) problemRow.style.display = 'none';
 }
 
 
@@ -10650,6 +10783,34 @@ function populateEntityDetails(record) {
     currentEntityMode = 'view';
     setEntityFieldsEditable(false);
 
+    // Selecting a patient in Section 6 must update the shared patient context,
+    // just like selecting a patient from the Patient Search modal.
+    if (currentEntityType === 'patient') {
+        const patientName = (record.full_name ||
+            [record.first_name, record.middle_name, record.last_name]
+                .filter(Boolean)
+                .join(' ')).trim();
+        const patientId = record.patient_id || null;
+
+        window.selectedPatientId = patientId;
+        window.currentPatientName = patientName;
+        if (patientId) {
+            sessionStorage.setItem('pces_patient_id', patientId);
+        } else {
+            sessionStorage.removeItem('pces_patient_id');
+        }
+        if (patientName) {
+            sessionStorage.setItem('pces_patient_name', patientName);
+        } else {
+            sessionStorage.removeItem('pces_patient_name');
+        }
+        window.PCES_CONTEXT_API.update({
+            g_patient_ID: patientId,
+            g_patient_name: patientName || null
+        });
+        _updateSendBtn();
+    }
+
     setEntityValue(
         'entity-first-name',
         record.first_name
@@ -11085,6 +11246,16 @@ function escapeEntityHtml(value) {
 // Patient/Doctor Data admin panels. Added so the ported admin feature has a
 // way back to chat (the source files didn't provide one).
 function backToChat() {
+    const chatPromptInput = document.getElementById('user-input');
+    if (chatPromptInput) chatPromptInput.style.display = '';
+
+    setEhrActionButtonsDisabled(false);
+
+    const chatInputBar = document.querySelector('.chat-input');
+    if (chatInputBar) chatInputBar.style.display = '';
+    const voicePreview = document.getElementById('voice-preview');
+    if (voicePreview) voicePreview.style.display = '';
+
     ['entity-data-panel', 'doctor-schedule-panel', 'patient-scheduling-panel', 'patient-encounter-panel'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
@@ -11406,6 +11577,7 @@ function toggleEhrAi() {
             if (data.full_name) {
                 window.currentPatientName = data.full_name;
                 sessionStorage.setItem('pces_patient_name', data.full_name);
+                window.PCES_CONTEXT_API.update({g_patient_name: data.full_name});
             }
             updateMedicalHistoryEmptyState(Boolean(window.selectedPatientId));
             if (data.patient_id) loadMedicalHistory(data.patient_id);
@@ -11416,6 +11588,8 @@ function toggleEhrAi() {
 
         function clearPatientInfoBar() {
             window.PCES_CONTEXT_API.clearPatient();
+            window.currentPatientName = '';
+            sessionStorage.removeItem('pces_patient_name');
             const section = document.getElementById('patient-info-section');
             if (!section) return;
             const nameEl = document.getElementById('pi-name');
@@ -14511,6 +14685,9 @@ function hideTenantManagementPanel() {
 }
 
 function hideClinicalMainPanelsForTenant() {
+    const chatPromptInput = document.getElementById('user-input');
+    if (chatPromptInput) chatPromptInput.style.display = 'none';
+
     const chatMessages = document.getElementById('chat-messages');
     if (chatMessages) chatMessages.style.display = 'none';
 
@@ -15506,10 +15683,23 @@ async function loadPcesUserRoles() {
 async function loadPcesUserHospitals(searchName = '') {
     const body = document.getElementById('pces-user-hospital-body');
     if (!body) return;
-    body.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:14px;">Loading hospitals...</td></tr>';
-    const q = searchName ? `?name=${encodeURIComponent(searchName)}` : '';
+
+    const patientId = window.selectedPatientId
+        || sessionStorage.getItem('pces_patient_id')
+        || (currentEntityRecord && (currentEntityRecord.patient_id || currentEntityRecord.party_id));
+
+    if (!patientId) {
+        body.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:14px;">Select a patient first to view affiliated hospitals.</td></tr>';
+        pcesUserHospitalCache = [];
+        pcesSelectedUserHospital = null;
+        return;
+    }
+
+    body.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:14px;">Loading affiliated hospitals...</td></tr>';
+    const params = new URLSearchParams({ patient_id: patientId });
+    if (searchName) params.set('name', searchName);
     try {
-        const response = await fetch(`/api/pces-admin/user-management/hospitals${q}`);
+        const response = await fetch(`/api/pces-admin/user-management/hospitals?${params.toString()}`);
         const rows = await response.json();
         if (!response.ok) throw new Error(rows.error || `HTTP ${response.status}`);
         if (!Array.isArray(rows)) throw new Error(rows.error || 'Unexpected hospital response from EHR API');
@@ -15579,6 +15769,33 @@ async function loadPcesUsersForHospital() {
     } catch (error) {
         body.innerHTML = `<tr><td colspan="11" style="text-align:center;color:red;padding:14px;">${escapeEntityHtml(error.message)}</td></tr>`;
     }
+}
+
+function startNewPcesUserSearch() {
+    if (pcesBatchOnboarding) return;
+
+    // Keep the selected hospital, but clear the current user search and selection.
+    ['pces-user-search-last-name', 'pces-user-search-email'].forEach(id => {
+        const input = document.getElementById(id);
+        if (input) input.value = '';
+    });
+    const partyType = document.getElementById('pces-user-search-party-type');
+    if (partyType) partyType.value = '';
+
+    pcesUserCache = [];
+    pcesSelectedUserRecord = null;
+    pcesUserMode = 'view';
+    clearPcesUserForm();
+
+    const body = document.getElementById('pces-user-list-body');
+    if (body) {
+        body.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:14px;">Enter search criteria and select Search.</td></tr>';
+    }
+
+    const batchResults = document.getElementById('pces-user-batch-results');
+    if (batchResults) batchResults.textContent = '';
+
+    document.getElementById('pces-user-search-last-name')?.focus();
 }
 
 async function searchPcesUsers() {
@@ -15914,14 +16131,21 @@ async function onboardSelectedPcesUser() {
 
         function applyRoleVisibility(roleStr) {
             const roles   = _parseRoles(roleStr);
+            const doctorName = (sessionStorage.getItem('pces_doctor_name') || '')
+                .trim()
+                .toUpperCase();
+            const isPcesAdministrator = doctorName === 'PCES ADMINISTRATOR';
             const partyType =
                 (sessionStorage.getItem('pces_party_type') || '')
                     .trim()
                     .toUpperCase();
             const isNurse = _hasRole(roles, 'NURSE') || partyType === 'NURSE';
             const isAdmin = _hasRole(roles, 'OFFICE_ADMIN') || partyType === 'OFFICE_ADMIN';
+            // Match the server-side PCES Admin authorization rule: both identity fields must agree.
+            const isPcesAdmin = _hasRole(roles, 'PCES_ADMIN') && partyType === 'PCES_ADMIN';
 
-            console.log('[PCES][Role] Parsed roles:', roles, '| OFFICE_ADMIN:', isAdmin);
+            console.log('[PCES][Role] Parsed roles:', roles,
+                '| OFFICE_ADMIN:', isAdmin, '| PCES_ADMIN:', isPcesAdmin);
 
             const hide = el => { if (el) el.style.display = 'none'; };
             const show = el => { if (el) el.style.display = '';     };
@@ -15935,14 +16159,58 @@ async function onboardSelectedPcesUser() {
             const pcesAdminServicesBox = document.getElementById('pces-admin-services-box');
             const pcesUserOnboardingTab = document.getElementById('pces-admin-user-onboarding-tab');
             const schedulingTab = document.getElementById('patient-scheduling-tab');
+            const entityDataTabsBox = document.querySelector('.entity-data-tabs-box');
+            const patientDataTab = document.getElementById('patient-data-tab');
+            const doctorDataTab = document.getElementById('doctor-data-tab');
+            const patientDoctorTab = document.getElementById('patient-doctor-tab');
+            const doctorPatientTab = document.getElementById('doctor-patient-tab');
+            const doctorScheduleTab = document.getElementById('doctor-schedule-tab');
+            const sidebarBottom = document.querySelector('.sidebar-bottom');
 
-            // Phase 1 requirement: PCES Admin Services is visible to every authenticated role.
-            // Later replace this with a PCES_ADMIN role gate.
+            // This name-based exception controls sidebar presentation only; backend authorization
+            // remains authoritative for every PCES Admin API and operation.
+            if (isPcesAdministrator) {
+                hide(s1);
+                hide(s2);
+                hide(s3);
+                hide(s4);
+                hide(s5);
+                hide(entityDataTabsBox);
+                hide(officeAdminBox);
+                hide(schedulingTab);
+                hide(sidebarBottom);
+                if (pcesAdminServicesBox) pcesAdminServicesBox.style.display = 'block';
+                if (pcesUserOnboardingTab) pcesUserOnboardingTab.style.display = 'block';
+
+                console.log('[PCES][Role] PCES ADMINISTRATOR — only PCES Admin Services visible');
+
+                // Preserve the existing role-aware behavior outside sidebar visibility.
+                applyRoleLabels(roleStr);
+                applyRoleEditability(roleStr);
+                return;
+            }
+
+            // PCES Admin Services is restricted to users whose server-issued role and party type
+            // are both PCES_ADMIN. The containing box gates Hospital and Add Client Users together.
             if (pcesAdminServicesBox) {
-                pcesAdminServicesBox.style.display = 'block';
+                pcesAdminServicesBox.style.display = isPcesAdmin ? 'block' : 'none';
             }
             if (pcesUserOnboardingTab) {
-                pcesUserOnboardingTab.style.display = 'block';
+                pcesUserOnboardingTab.style.display = isPcesAdmin ? 'block' : 'none';
+            }
+
+            // Section 6 access:
+            // DOCTOR      -> Patients + My Schedule
+            // OFFICE_ADMIN -> Patient-Doctor + Doctor-Patient + Patients + Doctors
+            // Other roles retain the existing Section 6 defaults.
+            const isDoctor = partyType === 'DOCTOR'
+                || (!isNurse && !isAdmin && !isPcesAdmin && !partyType);
+            if (isDoctor) {
+                [patientDataTab, doctorScheduleTab].forEach(show);
+                [doctorDataTab, patientDoctorTab, doctorPatientTab].forEach(hide);
+            } else if (isAdmin) {
+                [patientDataTab, doctorDataTab, patientDoctorTab, doctorPatientTab].forEach(show);
+                hide(doctorScheduleTab);
             }
 
             // Scheduling is visible only to OFFICE_ADMIN users.
