@@ -3262,10 +3262,40 @@
 
 #entity-detail-area > .entity-details-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(190px, 210px));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 20px;
+    width: 100%;
     min-width: 0;
     align-items: start;
+}
+
+#entity-detail-area > .entity-details-grid > .entity-detail-column {
+    width: 100%;
+    min-width: 0;
+}
+
+#entity-detail-area .entity-field {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    width: 100%;
+    min-width: 0;
+    margin-bottom: 4px;
+}
+
+#entity-detail-area .entity-field label,
+#entity-detail-area .entity-field input {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+}
+
+#entity-detail-area .entity-field label {
+    white-space: nowrap;
+}
+
+#entity-detail-area .entity-field input {
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .entity-detail-title {
