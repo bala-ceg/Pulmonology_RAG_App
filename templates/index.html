@@ -3262,10 +3262,40 @@
 
 #entity-detail-area > .entity-details-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(190px, 210px));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 20px;
+    width: 100%;
     min-width: 0;
     align-items: start;
+}
+
+#entity-detail-area > .entity-details-grid > .entity-detail-column {
+    width: 100%;
+    min-width: 0;
+}
+
+#entity-detail-area .entity-field {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    width: 100%;
+    min-width: 0;
+    margin-bottom: 4px;
+}
+
+#entity-detail-area .entity-field label,
+#entity-detail-area .entity-field input {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+}
+
+#entity-detail-area .entity-field label {
+    white-space: nowrap;
+}
+
+#entity-detail-area .entity-field input {
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .entity-detail-title {
@@ -4788,7 +4818,7 @@
             <div class="sidebar-section-box">
                 <div class="sidebar-section-label">3. Doc / Patient Multi-Lingual</div>
                 <div id="multilingual-recording-actions" class="recording-action-row">
-                    <button class="section-btn" id="multilingual-start-btn" onclick="requireAuth(() => startMultilingualSession())">Start<br>Conversation</button>
+                    <button class="section-btn" id="multilingual-start-btn" onclick="requireAuth(() => startMultilingualSession())" disabled title="Select a doctor and a patient to start the conversation">Start<br>Conversation</button>
                 </div>
             </div>
             </li>
@@ -6529,6 +6559,7 @@
                 
                 // Clear selected patient ID when user types manually
                 window.selectedPatientId = null;
+                _updateSendBtn();
 
                 if (query.length < 2) {
                     patientSuggestions.style.display = 'none';
@@ -6813,6 +6844,22 @@
         /** Enable Generate only when BOTH doctor is logged in AND a patient is selected. */
         function _updateSendBtn() {
             if (sendBtn) sendBtn.disabled = !(_pcesAuthed && window.selectedPatientId);
+            _updateMultilingualStartBtn();
+        }
+
+        /** Section 3: Start Conversation needs a doctor and a selected patient,
+         *  and stays disabled while a multilingual tab is already open. */
+        function _updateMultilingualStartBtn() {
+            const btn = document.getElementById('multilingual-start-btn');
+            if (!btn) return;
+            let tabOpen = false;
+            try {
+                tabOpen = Boolean(_multilingualWindow && !_multilingualWindow.closed);
+            } catch (_) { /* _multilingualWindow not initialised yet */ }
+            const doctorName = sessionStorage.getItem('pces_doctor_name') || '';
+            const ready = Boolean(_pcesAuthed && doctorName && window.selectedPatientId);
+            btn.disabled = tabOpen || !ready;
+            btn.title = ready ? '' : 'Select a doctor and a patient to start the conversation';
         }
 
         function updateMedicalHistoryEmptyState(hasPatient) {
@@ -14202,7 +14249,7 @@ ${data.conclusion}
                         _multilingualWindow = null;
                         const btn = document.getElementById('multilingual-start-btn');
                         if (btn) {
-                            btn.disabled = false;
+                            _updateMultilingualStartBtn();
                             console.log('[PCES][POLL][S3] Tab closed — button → ENABLED (timestamp:', new Date().toISOString() + ')');
                         }
                     } else {
@@ -14310,7 +14357,7 @@ ${data.conclusion}
                     _multilingualWindow = null;
                     const btn = document.getElementById('multilingual-start-btn');
                     if (btn) {
-                        btn.disabled = false;
+                        _updateMultilingualStartBtn();
                         console.log('[PCES][S3][VC] Tab closed — button → ENABLED (timestamp:', new Date().toISOString() + ')');
                     }
                 }
