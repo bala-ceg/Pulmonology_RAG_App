@@ -4802,31 +4802,20 @@
                 </div>
                 </li>
 
-            <!-- Section 2: Doc / Patient Conversation -->
-            <li class="no-bullet" id="sidebar-s2">
-            <div class="sidebar-section-box">
-                <div class="sidebar-section-label">2. Doc / Patient Conversation</div>
-                <div id="conversation-recording-actions" class="recording-action-row">
-                    <button class="section-btn" id="start-conversation-btn">Start<br>Conversation</button>
-                    <button class="section-btn" onclick="stopConversationRecording()" id="stop-conversation-btn" hidden disabled>End<br>Conversation</button>
-                </div>
-            </div>
-            </li>
-
-            <!-- Section 3: Doc / Patient Multi-Lingual -->
+            <!-- Section 2: Doc / Patient Multi-Lingual -->
             <li class="no-bullet" id="sidebar-s3">
             <div class="sidebar-section-box">
-                <div class="sidebar-section-label">3. Doc / Patient Multi-Lingual</div>
+                <div class="sidebar-section-label">2. Doc / Patient Multi-Lingual</div>
                 <div id="multilingual-recording-actions" class="recording-action-row">
                     <button class="section-btn" id="multilingual-start-btn" onclick="requireAuth(() => startMultilingualSession())" disabled title="Select a doctor and a patient to start the conversation">Start<br>Conversation</button>
                 </div>
             </div>
             </li>
 
-            <!-- Section 4: Record Patient Notes -->
+            <!-- Section 3: Record Patient Notes -->
             <li class="no-bullet" id="sidebar-s4">
             <div class="sidebar-section-box">
-                <div class="sidebar-section-label">4. Record Patient Notes</div>
+                <div class="sidebar-section-label">3. Record Patient Notes</div>
                 <div id="patient-recording-actions" class="recording-action-row">
                     <button class="section-btn" id="record-patient-btn" onclick="requireAuth(() => startPatientRecording())">Start<br>Conversation</button>
                     <button class="section-btn" onclick="stopPatientRecording()" id="stop-patient-btn" hidden disabled>End<br>Conversation</button>
@@ -4837,7 +4826,7 @@
             <!-- SME Services Panel -->
             <li id="sme-training-container" class="no-bullet" style="display:none">
             <div class="sidebar-section-box">
-                <div class="sidebar-section-label">5. SME Services</div>
+                <div class="sidebar-section-label">4. SME Services</div>
                 <button id="sme-training-btn" class="section-btn" onclick="openSmeServices()">SME Services</button>
             </div>
             </li>
@@ -4845,7 +4834,7 @@
 
             <!-- Patient / Doctor Data Menu (ported admin feature) -->
             <div class="sidebar-section-box entity-data-tabs-box">
-                <div class="sidebar-section-label">6. Patient / Doctor Data</div>
+                <div class="sidebar-section-label">5. Patient / Doctor Data</div>
 
                 <button
                     id="patient-data-tab"
@@ -6902,7 +6891,7 @@
 
 
         /* ==== Patient / Doctor Data admin feature JS (ported) ==== */
-        // Highlights exactly one of the "6. Patient / Doctor Data" sidebar
+        // Highlights exactly one of the "5. Patient / Doctor Data" sidebar
         // tab buttons (Patients / Doctor / Patient-Doctor / Doctor-Patient /
         // My Schedule / Scheduling) at a time.
         function setActiveEntityDataTab(activeTabId) {
@@ -11337,7 +11326,7 @@ function backToChat() {
 
 // Keep the "EHR / AI" pinned toggle button's label in sync with whichever
 // view is currently showing, regardless of whether the user got there via
-// the toggle button itself or one of the "6. Patient / Doctor Data" tabs.
+// the toggle button itself or one of the "5. Patient / Doctor Data" tabs.
 function syncEhrAiToggleLabel() {
     const btn = document.getElementById('ehr-ai-toggle-btn');
     if (!btn) return;
@@ -14163,15 +14152,6 @@ ${data.conclusion}
 
         // Initialize conversation recording when page loads
         document.addEventListener('DOMContentLoaded', function() {
-            // Add event listeners for conversation recording buttons (auth-gated)
-            document.getElementById('start-conversation-btn').addEventListener('click', function() {
-                requireAuth(() => startConversationRecording());
-            });
-            document.getElementById('stop-conversation-btn').addEventListener('click', stopConversationRecording);
-            
-            // Initial state
-            document.getElementById('stop-conversation-btn').disabled = true;
-            
             // Add event listener for conversation modal close
             document.getElementById('conversation-segments-modal').addEventListener('click', function(e) {
                 if (e.target === this) {
@@ -14609,10 +14589,8 @@ ${data.conclusion}
             else               { lbl = 'Doctor';      window._pcesProviderLabel = 'Doctor'; }
 
             // Sidebar S2 / S3 section labels — direct assignment (no replace)
-            const s2label = document.querySelector('#sidebar-s2 .sidebar-section-label');
             const s3label = document.querySelector('#sidebar-s3 .sidebar-section-label');
-            if (s2label) s2label.textContent = `2. ${lbl} / Patient Conversation`;
-            if (s3label) s3label.textContent = `3. ${lbl} / Patient Multi-Lingual`;
+            if (s3label) s3label.textContent = `2. ${lbl} / Patient Multi-Lingual`;
 
             // Name input modal: label + placeholder
             const doctorLabel = document.querySelector('label[for="doctor-name-input"]');
@@ -14690,8 +14668,8 @@ ${data.conclusion}
          * Apply sidebar section visibility based on role string from p_party.pces_role.
          * Call after login, on page-load restore, and on logout (pass '' to reset).
          *
-         * NURSE        → S1 hidden, S2 visible, S3 visible, S4 hidden, S5 hidden
-         * OFFICE_ADMIN → S1 hidden, S2 visible, S3 visible, S4 hidden, S5 hidden
+         * NURSE        → S1 hidden, S3 (Multi-Lingual) visible, S4 hidden, S5 hidden
+         * OFFICE_ADMIN → S1 hidden, S3 (Multi-Lingual) visible, S4 hidden, S5 hidden
          * other        → all visible (SME gate for S5 handled separately)
          */
         
@@ -16198,7 +16176,6 @@ async function onboardSelectedPcesUser() {
             const show = el => { if (el) el.style.display = '';     };
 
             const s1 = document.getElementById('sidebar-s1');
-            const s2 = document.getElementById('sidebar-s2');
             const s3 = document.getElementById('sidebar-s3');
             const s4 = document.getElementById('sidebar-s4');
             const s5 = document.getElementById('sme-training-container');
@@ -16218,7 +16195,6 @@ async function onboardSelectedPcesUser() {
             // remains authoritative for every PCES Admin API and operation.
             if (isPcesAdministrator) {
                 hide(s1);
-                hide(s2);
                 hide(s3);
                 hide(s4);
                 hide(s5);
@@ -16272,14 +16248,14 @@ async function onboardSelectedPcesUser() {
             }
 
             if (isNurse) {
-                hide(s1); show(s2); show(s3); hide(s4); hide(s5);
-                console.log('[PCES][Role] NURSE — S1,S4,S5 hidden | S2,S3 visible');
+                hide(s1); show(s3); hide(s4); hide(s5);
+                console.log('[PCES][Role] NURSE — S1,S4,S5 hidden | S3 visible');
             } else if (isAdmin) {
-                hide(s1); show(s2); show(s3); hide(s4); hide(s5);
-                console.log('[PCES][Role] OFFICE_ADMIN — S1,S4,S5 hidden | S2,S3 visible');
+                hide(s1); show(s3); hide(s4); hide(s5);
+                console.log('[PCES][Role] OFFICE_ADMIN — S1,S4,S5 hidden | S3 visible');
             } else {
                 // Doctor / ADMIN / default: restore all (S5 left to SME gate)
-                show(s1); show(s2); show(s3); show(s4);
+                show(s1); show(s3); show(s4);
                 // Don't touch s5 here — the SME gate in showLoggedInDoctor handles it
                 console.log('[PCES][Role] Default role — all sections visible');
             }

@@ -562,7 +562,6 @@ All protected UI actions require a valid PCES login. Authentication state is sto
 - Plain English
 - Translation
 - Add PDF / Add URL / Update KB
-- Doc/Patient Conversation (start/stop)
 - Doc-Patient v2
 - Record Patient Notes
 - RLHF Training Admin
