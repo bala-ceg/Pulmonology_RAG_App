@@ -297,6 +297,31 @@ def init_observability(app: Flask) -> None:
         except (ValueError, TypeError, AttributeError):
             return None
 
+    def _request_patient_uuid() -> str | None:
+        """patient_id sent by the UI in the JSON body or form (e.g. /data)."""
+        try:
+            body = request.get_json(silent=True) or {}
+            value = (body.get("patient_id") if isinstance(body, dict) else None) \
+                or request.form.get("patient_id")
+            return str(uuid.UUID(str(value).strip())) if value else None
+        except Exception:
+            # Never let body parsing (e.g. RequestEntityTooLarge) break the response.
+            return None
+
+    # tenant_id -> ORGANIZATION party_id (hospital); stable, so cache per process.
+    _tenant_hospital_cache: dict[str, str] = {}
+
+    def _resolve_hospital_id(cursor, tenant_id: str) -> str | None:
+        cached = _tenant_hospital_cache.get(tenant_id)
+        if cached:
+            return cached
+        from routes.disciplines import _resolve_tenant_hospital_party
+        resolved = _resolve_tenant_hospital_party(cursor, tenant_id) or {}
+        hospital_id = resolved.get("hospital_id") or None
+        if hospital_id:  # cache hits only, so a later tenant mapping is picked up
+            _tenant_hospital_cache[tenant_id] = hospital_id
+        return hospital_id
+
     def _persist_service_usage_event(record: dict[str, Any]) -> None:
         """Persist an application service event in the shared p_usage_event table.
 
@@ -355,6 +380,22 @@ def init_observability(app: Flask) -> None:
 
             with psycopg.connect(**kwargs) as conn:
                 with conn.cursor() as cursor:
+                    # hospital_id and patient_id are FKs to p_party: resolve the
+                    # hospital from the tenant, and drop an unknown patient id.
+                    if not record.get("hospital_id"):
+                        try:
+                            record["hospital_id"] = _resolve_hospital_id(cursor, tenant_id)
+                        except Exception:
+                            logger.exception("Unable to resolve hospital for tenant_id=%s", tenant_id)
+                            conn.rollback()
+                            record["hospital_id"] = None
+                    if record.get("patient_id"):
+                        cursor.execute(
+                            "SELECT 1 FROM ehr_ccm_schema.p_party WHERE party_id = %s",
+                            (record["patient_id"],),
+                        )
+                        if cursor.fetchone() is None:
+                            record["patient_id"] = None
                     cursor.execute(
                         """
                         INSERT INTO ehr_ccm_schema.p_usage_event (
@@ -436,10 +477,12 @@ def init_observability(app: Flask) -> None:
             service_name = f"{base_service_name}-{cmd_button_name}"
             usage_record = {
                 "@timestamp": datetime.now(timezone.utc).isoformat(),
-                "hospital_id": _identity_uuid("hospital_id") or _identity_uuid("tenant_id"),
+                # hospital_id is a FK to p_party (ORGANIZATION), not the tenant UUID.
+                "hospital_id": None,  # resolved from tenant_id at insert time
                 "tenant_id": _identity_uuid("tenant_id"),
-                "doctor_id": _identity_uuid("doctor_id", "p_doctor_id"),
-                "patient_id": _identity_uuid("patient_id", "p_patient_id"),
+                # Login stores the signed-in provider as pces_identity["party_id"].
+                "doctor_id": _identity_uuid("doctor_id", "p_doctor_id", "party_id"),
+                "patient_id": _identity_uuid("patient_id", "p_patient_id") or _request_patient_uuid(),
                 "service_name": service_name,
                 "service_area": service_area,
                 "cmd_button_name": cmd_button_name,
@@ -457,16 +500,15 @@ def init_observability(app: Flask) -> None:
             interaction_details = getattr(g, "_llm_interaction_details", None)
             if interaction_details:
                 usage_record["interaction_details"] = interaction_details
-            # Preserve the existing JSON file record and also persist the
-            # structured service event in PostgreSQL.
+            # Persist first so the JSON file record carries the resolved
+            # hospital_id / patient_id that were written to PostgreSQL.
+            _persist_service_usage_event(usage_record)
             try:
                 append_llm_interaction_entry(
                     json.dumps(usage_record, ensure_ascii=False, separators=(",", ":")) + "\n"
                 )
             except Exception:
                 logger.exception("Failed to write usage event to llm_interactions.log")
-
-            _persist_service_usage_event(usage_record)
 
         level = logging.WARNING if status >= 400 else logging.INFO
         logger.log(
