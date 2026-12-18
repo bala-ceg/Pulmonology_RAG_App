@@ -4946,12 +4946,6 @@
                             background:#fff3cd;border:1px solid #ffc107;border-radius:4px;padding:3px 9px;
                             color:#856404;user-select:none;" title="Developer mode: toggle routing traces"
                             onclick="toggleDevTraces()">🛠 Traces <span id="dev-trace-state">ON</span></span>
-                        <!-- Yodha header Listen button — circular, shown when logged in -->
-                        <div id="header-listen-wrapper" title="Toggle Yodha continuous voice listener"
-                             onclick="requireAuth(() => toggleContinuousListen())">
-                            <div id="header-listen-btn">🎤</div>
-                            <span id="header-listen-label">Listen</span>
-                        </div>
                         <button id="header-login-btn" onclick="openPcesLoginModal()" title="Login to PCES"
                             style="display:none;margin-right:10px;background:#ffffff;color:#1a1a2e;border:2px solid #1a1a2e;
                             border-radius:8px;padding:9px 22px;font-size:15px;font-weight:700;cursor:pointer;
@@ -14574,14 +14568,50 @@ ${data.conclusion}
         }
 
         /**
+         * sequential=true  → number visible sidebar sections 1..n in page order
+         *                    (hidden sections are skipped; unnumbered ones get a number).
+         * sequential=false → restore each label's original number from the markup.
+         * Must run after applyRoleVisibility() has shown/hidden the sections.
+         */
+        function _renumberSidebarSections(sequential) {
+            const sidebar = document.getElementById('sidebar');
+            if (!sidebar) return;
+            const isHidden = el => {
+                for (let node = el; node && node !== sidebar; node = node.parentElement) {
+                    if (node.style && node.style.display === 'none') return true;
+                }
+                return false;
+            };
+            let n = 0;
+            sidebar.querySelectorAll('.sidebar-section-label').forEach(label => {
+                const match = (label.textContent || '').match(/^\s*(\d+)\.\s*(.*)$/s);
+                const text = match ? match[2] : label.textContent.trim();
+                if (label.dataset.origNum === undefined) {
+                    label.dataset.origNum = match ? match[1] : '';
+                }
+                if (sequential) {
+                    if (isHidden(label)) return;
+                    label.textContent = `${++n}. ${text}`;
+                } else {
+                    const orig = label.dataset.origNum;
+                    label.textContent = orig ? `${orig}. ${text}` : text;
+                }
+            });
+        }
+
+        /**
          * Apply user-facing label text based on role.
-         * When NURSE: "Doctor" → "Nurse" in sections 2 & 3 labels, modals, edit prompts.
+         * When NURSE: "Doctor" → "Nurse" in the Multi-Lingual label, modals, edit prompts.
          * Also sets window._pcesProviderLabel for use in API calls.
          */
         function applyRoleLabels(roleStr) {
             const roles   = _parseRoles(roleStr);
-            const isNurse = _hasRole(roles, 'NURSE');
-            const isAdmin = _hasRole(roles, 'OFFICE_ADMIN');
+            // Same party-type fallback as applyRoleVisibility(); empty roleStr (logout) → defaults.
+            const partyType = roleStr
+                ? (sessionStorage.getItem('pces_party_type') || '').trim().toUpperCase()
+                : '';
+            const isNurse = _hasRole(roles, 'NURSE') || partyType === 'NURSE';
+            const isAdmin = _hasRole(roles, 'OFFICE_ADMIN') || partyType === 'OFFICE_ADMIN';
 
             let lbl;
             if (isNurse)       { lbl = 'Nurse';      window._pcesProviderLabel = 'Nurse'; }
@@ -14591,6 +14621,9 @@ ${data.conclusion}
             // Sidebar S2 / S3 section labels — direct assignment (no replace)
             const s3label = document.querySelector('#sidebar-s3 .sidebar-section-label');
             if (s3label) s3label.textContent = `2. ${lbl} / Patient Multi-Lingual`;
+
+            // Nurse / Office Admin see a reduced sidebar: number the visible sections 1..n.
+            _renumberSidebarSections(isNurse || isAdmin);
 
             // Name input modal: label + placeholder
             const doctorLabel = document.querySelector('label[for="doctor-name-input"]');
@@ -16297,9 +16330,6 @@ async function onboardSelectedPcesUser() {
                 const btn = document.getElementById(id);
                 if (btn) btn.disabled = !authed;
             });
-            // Show/hide the header circular listen button
-            const hdrWrapper = document.getElementById('header-listen-wrapper');
-            if (hdrWrapper) hdrWrapper.style.display = authed ? 'flex' : 'none';
         }
 
         async function logout() {
