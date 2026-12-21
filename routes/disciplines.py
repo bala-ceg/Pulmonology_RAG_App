@@ -737,6 +737,9 @@ def login():
             "party_type": str(party_type or ""),
             "pces_role": str(pces_role or party_type or ""),
         }
+        # Each login gets its own tenant-usage file in Azure.
+        from utils.tenant_usage_upload import start_usage_session
+        start_usage_session(session, str(selected_tenant_id), str(provider_party_id))
         logger.info(
             "PCES login successful party_id=%s first_name=%r middle_name=%r "
             "last_name=%r pces_role=%r party_type=%r tenant_id=%s "

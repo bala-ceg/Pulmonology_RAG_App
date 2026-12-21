@@ -47,6 +47,9 @@ def _set_authenticated_session(identity: dict, issuer_tenant: str, object_id: st
         "entra_tenant_id": issuer_tenant,
         "entra_object_id": object_id,
     }
+    # Each login gets its own tenant-usage file in Azure.
+    from utils.tenant_usage_upload import start_usage_session
+    start_usage_session(session, str(identity["tenant_id"]), str(identity["party_id"]))
 
 
 

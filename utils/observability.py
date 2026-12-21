@@ -322,6 +322,28 @@ def init_observability(app: Flask) -> None:
             _tenant_hospital_cache[tenant_id] = hospital_id
         return hospital_id
 
+    def _usage_session_started_at(tenant_id: str | None, doctor_id: str | None,
+                                  event_time: str) -> str | None:
+        """Start time of the current login session's usage file.
+
+        Normally stamped at login (utils.tenant_usage_upload.start_usage_session)
+        so every event of that login goes to one file. Sessions without a
+        marker (e.g. logged in before this change) are stamped on their first
+        tracked event. Resets when the tenant/doctor changes or after logout.
+        """
+        try:
+            if not tenant_id or not doctor_id:
+                session.pop("pces_usage_session", None)
+                return None
+            key = f"{tenant_id}:{doctor_id}"
+            marker = session.get("pces_usage_session") or {}
+            if marker.get("key") != key or not marker.get("started_at"):
+                marker = {"key": key, "started_at": event_time}
+                session["pces_usage_session"] = marker
+            return marker["started_at"]
+        except Exception:
+            return None
+
     def _persist_service_usage_event(record: dict[str, Any]) -> None:
         """Persist an application service event in the shared p_usage_event table.
 
@@ -467,6 +489,13 @@ def init_observability(app: Flask) -> None:
         if path in ("/favicon.ico",) or path.startswith("/.well-known/"):
             return response
 
+        if not _identity_value("tenant_id"):
+            # Logged out: the next login starts a new tenant-usage file.
+            try:
+                session.pop("pces_usage_session", None)
+            except Exception:
+                pass
+
         usage_action = _usage_action(path)
         if usage_action:
             service_area, cmd_button_name, classifications = usage_action
@@ -493,6 +522,9 @@ def init_observability(app: Flask) -> None:
                 "duration_ms": round(duration_ms, 2),
                 "request_id": getattr(g, "_obs_request_id", ""),
             }
+            usage_record["session_started_at"] = _usage_session_started_at(
+                usage_record["tenant_id"], usage_record["doctor_id"], usage_record["@timestamp"]
+            )
 
             # The LLM interaction pipeline attaches its PII-masked legacy
             # details to Flask g during this same request. Embed them in this
@@ -509,6 +541,12 @@ def init_observability(app: Flask) -> None:
                 )
             except Exception:
                 logger.exception("Failed to write usage event to llm_interactions.log")
+            # Copy the same event to Azure under tenant-usage/<YYYY>/<MON>/.
+            try:
+                from utils.tenant_usage_upload import upload_tenant_usage_event
+                upload_tenant_usage_event(usage_record)
+            except Exception:
+                logger.exception("Failed to queue tenant usage upload")
 
         level = logging.WARNING if status >= 400 else logging.INFO
         logger.log(
