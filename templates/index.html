@@ -14622,6 +14622,15 @@ ${data.conclusion}
             const s3label = document.querySelector('#sidebar-s3 .sidebar-section-label');
             if (s3label) s3label.textContent = `2. ${lbl} / Patient Multi-Lingual`;
 
+            // Patient / Doctor Data → Patient / Nurse Data (Nurse) or Patient / Admin Data (Office Admin).
+            // Keep the existing "N. " prefix; _renumberSidebarSections() below sets the number.
+            const dataLabel = document.querySelector('.entity-data-tabs-box .sidebar-section-label');
+            if (dataLabel) {
+                const dataRole = isNurse ? 'Nurse' : (isAdmin ? 'Admin' : 'Doctor');
+                const prefix = (dataLabel.textContent.match(/^\s*\d+\.\s*/) || [''])[0];
+                dataLabel.textContent = `${prefix}Patient / ${dataRole} Data`;
+            }
+
             // Nurse / Office Admin see a reduced sidebar: number the visible sections 1..n.
             _renumberSidebarSections(isNurse || isAdmin);
 
