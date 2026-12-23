@@ -4106,6 +4106,7 @@ def get_patient_allergies(patient_id: str):
 @handle_route_errors
 def get_patient_ai_summary(patient_id: str):
     """Generate an AI clinical summary using a patient's FULL diagnosis history and allergies."""
+    from services.interaction_log_service import record_llm_call
     import re as _re
     import time as _time
     from datetime import date as _date
@@ -4228,6 +4229,7 @@ def get_patient_ai_summary(patient_id: str):
                     )
                 )
                 condense_response = llm.invoke(condense_prompt)
+                record_llm_call(condense_prompt, condense_response, patient_id=patient_id)
                 condense_text = (
                     condense_response.content.strip()
                     if hasattr(condense_response, "content")
@@ -4277,6 +4279,7 @@ def get_patient_ai_summary(patient_id: str):
                     )
                 )
                 structure_response = llm.invoke(structure_prompt)
+                record_llm_call(structure_prompt, structure_response, patient_id=patient_id)
                 structure_text = (
                     structure_response.content.strip()
                     if hasattr(structure_response, "content")
@@ -4340,6 +4343,7 @@ def get_patient_ai_summary(patient_id: str):
         model_name = getattr(llm, "model_name", None) or getattr(llm, "model", None) or "unknown"
         t_start = _time.time()
         response = llm.invoke(prompt)
+        record_llm_call(prompt, response, patient_id=patient_id)
         generation_time_ms = round((_time.time() - t_start) * 1000)
 
         raw_text = (

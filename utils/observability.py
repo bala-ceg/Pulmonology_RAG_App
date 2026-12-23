@@ -298,10 +298,15 @@ def init_observability(app: Flask) -> None:
             return None
 
     def _request_patient_uuid() -> str | None:
-        """patient_id sent by the UI in the JSON body or form (e.g. /data)."""
+        """Patient for this request: /api/patient/<id>/... path, else patient_id
+        (or patientId) in the JSON body or form."""
         try:
+            path_match = re.match(r"^/api/patient/([^/]+)/", request.path)
             body = request.get_json(silent=True) or {}
-            value = (body.get("patient_id") if isinstance(body, dict) else None) \
+            if not isinstance(body, dict):
+                body = {}
+            value = (path_match.group(1) if path_match else None) \
+                or body.get("patient_id") or body.get("patientId") \
                 or request.form.get("patient_id")
             return str(uuid.UUID(str(value).strip())) if value else None
         except Exception:

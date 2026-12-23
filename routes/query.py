@@ -658,6 +658,8 @@ def generate_summary():
         try:
             logger.info("Generating medical summary from transcription...")
             ai_response = llm.invoke(summary_prompt)
+            from services.interaction_log_service import record_llm_call
+            record_llm_call(summary_prompt, ai_response, patient_id=data.get("patient_id"))
             ai_content = (
                 ai_response.content.strip()
                 if hasattr(ai_response, "content")
@@ -751,6 +753,8 @@ def plain_english():
             f"Rewrite the following question in plain English for better clarity:\n\n{user_text}"
         )
         response = llm.invoke(prompt)
+        from services.interaction_log_service import record_llm_call
+        record_llm_call(prompt, response, patient_id=request.json.get("patient_id"))
         refined_text = (
             response.content.strip()
             if hasattr(response, "content")

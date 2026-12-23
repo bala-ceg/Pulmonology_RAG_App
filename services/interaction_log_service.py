@@ -402,6 +402,15 @@ def _record_llm_usage_events(log_dict: dict) -> None:
         }
         with psycopg.connect(**ehr_kwargs) as conn:
             with conn.cursor() as cursor:
+                # patient_id is a FK to p_party; an unknown id (stale UI state)
+                # would abort the insert and lose the token rows, so drop it.
+                if patient_id:
+                    cursor.execute(
+                        "SELECT 1 FROM ehr_ccm_schema.p_party WHERE party_id = %s",
+                        (patient_id,),
+                    )
+                    if cursor.fetchone() is None:
+                        patient_id = None
                 for unit, quantity in token_rows:
                     # The database requires both usage_event_id and idempotency_key.
                     # Use a fresh UUID for the row ID and a deterministic UUIDv5
@@ -411,7 +420,9 @@ def _record_llm_usage_events(log_dict: dict) -> None:
                     idempotency_key = str(
                         uuid.uuid5(
                             uuid.NAMESPACE_URL,
-                            f"pces:p_usage_event:{tenant_id}:{request_id}:{unit}",
+                            f"pces:p_usage_event:{tenant_id}:{request_id}:{unit}"
+                            # Several LLM calls in one request each need their own rows.
+                            + (f":{log_dict['llm_call_id']}" if log_dict.get("llm_call_id") else ""),
                         )
                     )
                     cursor.execute(
@@ -572,3 +583,50 @@ def log_interaction(log_dict: dict) -> None:
 
     t = threading.Thread(target=_insert, daemon=True)
     t.start()
+
+
+def record_llm_call(
+    prompt: str,
+    response: Any,
+    *,
+    patient_id: str | None = None,
+    department: str = "",
+    latency_ms: int = 0,
+) -> None:
+    """Record token usage for one LLM call made outside the /data pipeline.
+
+    Takes tenant and doctor from the login session (pces_identity) and the
+    real token counts from LangChain's ``response.usage_metadata`` when
+    present (else estimates). Never raises: usage logging is best-effort.
+    """
+    try:
+        from types import SimpleNamespace
+        from flask import has_request_context, session
+
+        identity = (session.get("pces_identity") or {}) if has_request_context() else {}
+        content = response.content if hasattr(response, "content") else response
+        text = content if isinstance(content, str) else str(content or "")
+        meta = getattr(response, "usage_metadata", None) or {}
+        usage = (
+            SimpleNamespace(
+                input_tokens=meta.get("input_tokens"),
+                output_tokens=meta.get("output_tokens"),
+                total_tokens=meta.get("total_tokens"),
+            )
+            if meta else None
+        )
+        log_dict = create_interaction_log(
+            tenant_id=identity.get("tenant_id") or "",
+            doctor_id=identity.get("party_id") or "",
+            patient_id=patient_id,
+            department=department,
+            prompt=prompt or "",
+            original_response=text,
+            final_response=text,
+            usage_obj=usage,
+            latency_ms=latency_ms,
+        )
+        log_dict["llm_call_id"] = str(uuid.uuid4())
+        log_interaction(log_dict)
+    except Exception:
+        logger.exception("record_llm_call failed")

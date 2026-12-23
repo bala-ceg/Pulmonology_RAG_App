@@ -12483,7 +12483,7 @@ function toggleEhrAi() {
                 const response = await fetch('/plain_english', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ text: userText })
+                    body: JSON.stringify({ text: userText, patient_id: window.selectedPatientId || sessionStorage.getItem('pces_patient_id') || '' })
                 });
 
                 const data = await response.json();
@@ -12599,6 +12599,7 @@ function toggleEhrAi() {
                     const audioBlob = new Blob(audioChunks);
                     const formData = new FormData();
                     formData.append('audio', audioBlob, 'recording.wav');
+                    formData.append('patient_id', window.selectedPatientId || sessionStorage.getItem('pces_patient_id') || '');
 
                     fetch('/transcribe', {
                         method: 'POST',
@@ -13064,6 +13065,7 @@ function toggleEhrAi() {
                         const audioBlob = new Blob(translationAudioChunks);
                         const formData = new FormData();
                         formData.append('audio', audioBlob, 'translation_recording.wav');
+                        formData.append('patient_id', window.selectedPatientId || sessionStorage.getItem('pces_patient_id') || '');
                         
                         const selectedLanguage = document.getElementById('translation-language').value;
                         formData.append('language', selectedLanguage);
@@ -13211,6 +13213,7 @@ function toggleEhrAi() {
                             // Send audio to backend for transcription and summary
                             const formData = new FormData();
                             formData.append('audio', audioBlob, 'patient_recording.wav');
+                            formData.append('patient_id', window.selectedPatientId || sessionStorage.getItem('pces_patient_id') || '');
                             formData.append('doctor_name', doctorName);
                             formData.append('patient_name', patientName);
                             formData.append('hospital_name', sessionStorage.getItem('pces_hospital_name') || '');
@@ -13351,7 +13354,8 @@ function toggleEhrAi() {
                     transcription: transcriptionText,
                     doctor_name: doctorName,
                     patient_name: patientName,
-                    provider_label: window._pcesProviderLabel || 'Doctor'
+                    provider_label: window._pcesProviderLabel || 'Doctor',
+                    patient_id: window.selectedPatientId || sessionStorage.getItem('pces_patient_id') || ''
                 })
             })
             .then(response => response.json())
@@ -14031,7 +14035,8 @@ Generated on: ${new Date().toLocaleString()}
                     transcription: conversationText,
                     doctor_name: 'Medical AI Assistant',
                     patient_name: 'Patient from Chat Conversation',
-                    provider_label: window._pcesProviderLabel || 'Doctor'
+                    provider_label: window._pcesProviderLabel || 'Doctor',
+                    patient_id: window.selectedPatientId || sessionStorage.getItem('pces_patient_id') || ''
                 })
             })
             .then(response => response.json())
@@ -14107,7 +14112,8 @@ ${data.conclusion}
                     transcription: transcriptionText,
                     doctor_name: doctorName,
                     patient_name: patientName,
-                    provider_label: window._pcesProviderLabel || 'Doctor'
+                    provider_label: window._pcesProviderLabel || 'Doctor',
+                    patient_id: window.selectedPatientId || sessionStorage.getItem('pces_patient_id') || ''
                 })
             })
             .then(response => response.json())
