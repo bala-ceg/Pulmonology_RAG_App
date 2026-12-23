@@ -4817,7 +4817,7 @@
             <div class="sidebar-section-box">
                 <div class="sidebar-section-label">3. Record Patient Notes</div>
                 <div id="patient-recording-actions" class="recording-action-row">
-                    <button class="section-btn" id="record-patient-btn" onclick="requireAuth(() => startPatientRecording())">Start<br>Conversation</button>
+                    <button class="section-btn" id="record-patient-btn" onclick="requireAuth(() => startPatientDictation())">Start<br>Conversation</button>
                     <button class="section-btn" onclick="stopPatientRecording()" id="stop-patient-btn" hidden disabled>End<br>Conversation</button>
                 </div>
             </div>
@@ -12657,7 +12657,7 @@ function toggleEhrAi() {
             createVectorDB:                     () => requireAuth(() => createVectorDB()),
             generateSummaryFromTranscription:   () => generateSummaryFromTranscription(),
             openTranslationModal:               () => requireAuth(() => openTranslationModal()),
-            startPatientRecording:              () => requireAuth(() => startPatientRecording()),
+            startPatientRecording:              () => requireAuth(() => startPatientDictation()),
             logout:                             () => logout(),
         };
 
@@ -14268,8 +14268,9 @@ ${data.conclusion}
             return name;
         }
 
-        /** Doc-Patient v2 — opens URL from .env, returns window reference. */
-        function openDocPatientV2() {
+        /** Doc-Patient v2 — opens URL from .env, returns window reference.
+         *  mode='dictation' opens the Soniox Dictation App (Record Patient Notes). */
+        function openDocPatientV2(mode = '') {
             const rawUrl = "{{ doc_patient_v2_url }}";
             if (!rawUrl) { alert('Doc-Patient URL is not configured (DOC_PATIENT_V2_URL).'); return null; }
             const doctorName  = sessionStorage.getItem('pces_doctor_name') || '';
@@ -14286,7 +14287,18 @@ ${data.conclusion}
             url.searchParams.set('role', window._pcesProviderLabel || 'Doctor');
             // searchParams.set() URL-encodes the value.
             if (tenantId)    url.searchParams.set('tenant_id',  tenantId);
-            return window.open(url.toString(), _windowName('DocPatient'));
+            if (mode)        url.searchParams.set('mode',       mode);
+            return window.open(url.toString(), _windowName(mode === 'dictation' ? 'DocPatientDictation' : 'DocPatient'));
+        }
+
+        /** Section 3 (Record Patient Notes): Soniox Dictation App; focus it if already open. */
+        let _dictationWindow = null;
+        function startPatientDictation() {
+            if (_dictationWindow && !_dictationWindow.closed) {
+                _dictationWindow.focus();
+                return;
+            }
+            _dictationWindow = openDocPatientV2('dictation');
         }
 
         /** Section 3: one session at a time — focus existing tab if already open, else disable button. */
