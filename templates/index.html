@@ -14270,12 +14270,16 @@ ${data.conclusion}
             const doctorId    = sessionStorage.getItem('pces_doctor_id')   || '';
             const patientName = sessionStorage.getItem('pces_patient_name')|| '';
             const patientId   = sessionStorage.getItem('pces_patient_id')  || window.selectedPatientId || '';
+            // Logged-in user's hospital tenant, set from the server session at login / page restore.
+            const tenantId    = sessionStorage.getItem('pces_tenant_id')   || '';
             const url = new URL(rawUrl);
             if (doctorName)  url.searchParams.set('doctor',     doctorName);
             if (doctorId)    url.searchParams.set('doctor_id',  doctorId);
             if (patientName) url.searchParams.set('patient',    patientName);
             if (patientId)   url.searchParams.set('patient_id', patientId);
             url.searchParams.set('role', window._pcesProviderLabel || 'Doctor');
+            // searchParams.set() URL-encodes the value.
+            if (tenantId)    url.searchParams.set('tenant_id',  tenantId);
             return window.open(url.toString(), _windowName('DocPatient'));
         }
 
