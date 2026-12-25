@@ -1615,7 +1615,8 @@ def get_first_20_doctors():
                         pa.line2,
                         pa.city,
                         pa.state,
-                        pa.postal_code
+                        pa.postal_code,
+                        pa.country
                     FROM p_party pp
                     LEFT JOIN p_address pa
                       ON pa.party_id = pp.party_id
@@ -1647,7 +1648,8 @@ def get_first_20_doctors():
                 address2,
                 city,
                 state,
-                postal_code
+                postal_code,
+                country
             ) = row
 
             full_name = " ".join(
@@ -1668,7 +1670,8 @@ def get_first_20_doctors():
                 "address2": address2 or "",
                 "city": city or "",
                 "state": state or "",
-                "zip": postal_code or ""
+                "zip": postal_code or "",
+                "country": country or ""
             })
 
         return jsonify(doctors)
@@ -3000,6 +3003,7 @@ def _entity_payload() -> dict:
         "city": (data.get("city") or "").strip(),
         "state": (data.get("state") or "").strip(),
         "zip": (data.get("zip") or "").strip(),
+        "country": (data.get("country") or "").strip(),
     }
 
 
@@ -3025,6 +3029,7 @@ def _upsert_party_address(cursor, party_id: str, data: dict) -> None:
                 city = %s,
                 state = %s,
                 postal_code = %s,
+                country = COALESCE(NULLIF(%s, ''), country),
                 updated_at = CURRENT_TIMESTAMP
             WHERE address_id = %s
             """,
@@ -3034,6 +3039,7 @@ def _upsert_party_address(cursor, party_id: str, data: dict) -> None:
                 data["city"],
                 data["state"],
                 data["zip"],
+                data.get("country") or "",
                 address_id
             ),
         )
@@ -3081,7 +3087,7 @@ def _upsert_party_address(cursor, party_id: str, data: dict) -> None:
             data["city"],
             data["state"],
             data["zip"],
-            "USA",
+            data.get("country") or "USA",
         ),
     )
 def _create_party(party_type: str):
@@ -3536,7 +3542,8 @@ def search_doctors_advanced():
                 pa.line2,
                 pa.city,
                 pa.state,
-                pa.postal_code
+                pa.postal_code,
+                pa.country
             FROM p_party pp
             LEFT JOIN LATERAL (
                 SELECT
@@ -3545,7 +3552,8 @@ def search_doctors_advanced():
                     a.line2,
                     a.city,
                     a.state,
-                    a.postal_code
+                    a.postal_code,
+                    a.country
                 FROM p_address a
                 WHERE a.party_id = pp.party_id
                   AND a.is_active = true
@@ -3580,6 +3588,7 @@ def search_doctors_advanced():
                 city,
                 state,
                 postal_code,
+                country,
             ) = row
 
             full_name = " ".join(
@@ -3607,6 +3616,7 @@ def search_doctors_advanced():
                 "city": city or "",
                 "state": state or "",
                 "zip": postal_code or "",
+                "country": country or "",
             })
 
         return jsonify(results)

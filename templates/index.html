@@ -2869,7 +2869,6 @@
     font-size: 13px;
     color: #555;
     text-align: center;
-    border-bottom: 1px solid #ddd;
 }
 
 
@@ -3128,7 +3127,6 @@
     text-align: center;
     font-size: 15px;
     font-weight: 700;
-    border-bottom: 1px solid #111;
 }
 
 .entity-table-wrapper {
@@ -4007,25 +4005,52 @@
 /* =====================================================
    Patient / Doctor Data - inline shared search
    ===================================================== */
-#entity-data-panel .patient-list-search {
+#entity-data-panel .patient-list-search,
+#patient-scheduling-panel .patient-list-search {
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
     padding: 6px 8px;
-    border-bottom: 1px solid #b9c3cf;
     background: #f8fafc;
     flex-shrink: 0;
 }
 
-#entity-data-panel .patient-list-search-label {
+/* Doctors: no DOB column (zero-width so the other columns stay aligned). */
+#entity-data-panel.entity-type-doctor col.entity-dob-col {
+    width: 0 !important;
+}
+#entity-data-panel.entity-type-doctor > .entity-list-area .entity-table th:nth-child(3),
+#entity-data-panel.entity-type-doctor > .entity-list-area .entity-table td:nth-child(3) {
+    padding: 0;
+    border: 0;
+    font-size: 0;
+}
+
+/* Patient-Doctor / Doctor-Patient: same top height on both screens and the
+   bottom applet fills the rest of the panel. */
+#entity-data-panel.relationship-mode > .entity-list-area > .entity-table-wrapper {
+    height: 320px;
+}
+#entity-data-panel.relationship-mode > #relationship-result-area {
+    flex: 1 1 auto;
+}
+#relationship-result-area .entity-table th:first-child,
+#relationship-result-area .entity-table td:first-child {
+    width: 50px;
+    text-align: center;
+}
+
+#entity-data-panel .patient-list-search-label,
+#patient-scheduling-panel .patient-list-search-label {
     font-size: 12px;
     font-weight: 700;
     color: #1a3a5c;
     margin-right: 2px;
 }
 
-#entity-data-panel .patient-list-search input {
+#entity-data-panel .patient-list-search input,
+#patient-scheduling-panel .patient-list-search input {
     width: 145px;
     min-width: 0;
     height: 30px;
@@ -4037,11 +4062,13 @@
     font-size: 12px;
 }
 
-#entity-data-panel .patient-list-search input[type="date"] {
+#entity-data-panel .patient-list-search input[type="date"],
+#patient-scheduling-panel .patient-list-search input[type="date"] {
     width: 155px;
 }
 
-#entity-data-panel .patient-list-search button {
+#entity-data-panel .patient-list-search button,
+#patient-scheduling-panel .patient-list-search button {
     height: 30px;
     min-width: 68px;
     margin: 0;
@@ -4054,11 +4081,13 @@
     font-weight: 700;
 }
 
-#entity-data-panel .patient-list-search button:hover {
+#entity-data-panel .patient-list-search button:hover,
+#patient-scheduling-panel .patient-list-search button:hover {
     background: #cbdff2;
 }
 
-#entity-data-panel .patient-list-search button:disabled {
+#entity-data-panel .patient-list-search button:disabled,
+#patient-scheduling-panel .patient-list-search button:disabled {
     opacity: 0.6;
     cursor: wait;
 }
@@ -4330,6 +4359,10 @@
     border-bottom: 1px solid #b9c3cf;
     background: #f8fafc;
     flex-shrink: 0;
+}
+
+#tenant-management-panel .entity-list-title + .tenant-toolbar {
+    border-bottom: 0;
 }
 
 #tenant-management-panel .tenant-toolbar label {
@@ -5117,7 +5150,7 @@
                 <colgroup>
                     <col style="width:3%;">
                     <col style="width:12%;">
-                    <col style="width:8%;">
+                    <col class="entity-dob-col" style="width:8%;">
                     <col style="width:8%;">
                     <col style="width:15%;">
                     <col style="width:19%;">
@@ -5188,7 +5221,7 @@
         <div class="entity-details-grid">
 
             <!-- Name -->
-            <div class="entity-detail-column">
+            <div id="entity-name-column" class="entity-detail-column">
 
                 <div class="entity-field">
                     <label>First Name</label>
@@ -5236,23 +5269,28 @@
                     <input id="entity-zip" readonly>
                 </div>
 
+                <div id="entity-country-field" class="entity-field" style="display:none;">
+                    <label>Country</label>
+                    <input id="entity-country" readonly>
+                </div>
+
             </div>
 
 
             <!-- Contact -->
-            <div class="entity-detail-column">
+            <div id="entity-contact-column" class="entity-detail-column">
 
-                <div class="entity-field">
+                <div id="entity-phone-field" class="entity-field">
                     <label>Phone</label>
                     <input id="entity-phone" readonly>
                 </div>
 
-                <div class="entity-field">
+                <div id="entity-email-field" class="entity-field">
                     <label>Email</label>
                     <input id="entity-email" readonly>
                 </div>
 
-                <div class="entity-field">
+                <div id="entity-dob-field" class="entity-field">
                     <label>DOB</label>
                     <input id="entity-dob" readonly>
                 </div>
@@ -5975,8 +6013,16 @@
             Patient Scheduling
         </div>
 
-        <div class="scheduling-helper-text">
-            Select a patient to create scheduling details
+        <div id="scheduling-patient-search" class="patient-list-search">
+            <span class="patient-list-search-label">Search</span>
+            <input id="scheduling-search-first" type="text" placeholder="First Name"
+                autocomplete="off" onkeydown="handleSchedulingSearchKeydown(event)">
+            <input id="scheduling-search-last" type="text" placeholder="Last Name"
+                autocomplete="off" onkeydown="handleSchedulingSearchKeydown(event)">
+            <input id="scheduling-search-dob" type="date" aria-label="Date of birth"
+                onkeydown="handleSchedulingSearchKeydown(event)">
+            <button id="scheduling-search-btn" type="button" onclick="searchSchedulingPatients()">Search</button>
+            <button type="button" onclick="resetSchedulingSearch()">Reset</button>
         </div>
 
         <div class="entity-table-wrapper">
@@ -6145,7 +6191,6 @@
             </div>
 
             <div class="scheduling-action-column scheduling-action-column-compact">
-                <div class="scheduling-action-title">Doctor Schedule</div>
 
                 <button
                     type="button"
@@ -7008,6 +7053,7 @@ if (schedulePanel) {
     currentRelationshipMode = mode;
     currentEntityMode = 'view';
     currentEntityRecord = null;
+    document.getElementById('entity-data-panel')?.classList.add('relationship-mode');
 
     const detailArea =
         document.getElementById('entity-detail-area');
@@ -7063,6 +7109,7 @@ if (schedulePanel) {
 async function loadEntityDatasetForRelationship(type) {
 
     currentEntityType = type;
+    applyEntityTypeLayout(type);
 
     const chatMessages =
         document.getElementById('chat-messages');
@@ -7552,6 +7599,35 @@ function renderRelationshipResults(records) {
         );
     }
 }
+/** Doctors: no DOB (list + details), Phone/Email under the name, Country shown.
+ *  Patients keep the original three-column layout. */
+function applyEntityTypeLayout(type) {
+    const isDoctor = type === 'doctor';
+    const panel = document.getElementById('entity-data-panel');
+    if (panel) panel.classList.toggle('entity-type-doctor', isDoctor);
+
+    const nameColumn = document.getElementById('entity-name-column');
+    const contactColumn = document.getElementById('entity-contact-column');
+    const phoneField = document.getElementById('entity-phone-field');
+    const emailField = document.getElementById('entity-email-field');
+    const dobField = document.getElementById('entity-dob-field');
+    const countryField = document.getElementById('entity-country-field');
+
+    const target = isDoctor ? nameColumn : contactColumn;
+    if (target && phoneField && emailField) {
+        if (isDoctor) {
+            target.appendChild(phoneField);
+            target.appendChild(emailField);
+        } else if (dobField) {
+            target.insertBefore(emailField, dobField);
+            target.insertBefore(phoneField, emailField);
+        }
+    }
+    if (dobField) dobField.style.display = isDoctor ? 'none' : '';
+    if (contactColumn) contactColumn.style.visibility = isDoctor ? 'hidden' : '';
+    if (countryField) countryField.style.display = isDoctor ? '' : 'none';
+}
+
 async function loadEntityDataset(type) {
 
     hideTenantManagementPanel();
@@ -7577,6 +7653,8 @@ async function loadEntityDataset(type) {
 
     currentEntityType = type;
     currentRelationshipMode = null;
+    applyEntityTypeLayout(type);
+    document.getElementById('entity-data-panel')?.classList.remove('relationship-mode');
 
 const detailArea =
     document.getElementById('entity-detail-area');
@@ -8159,7 +8237,9 @@ async function loadSchedulingPanel() {
             throw new Error('Unexpected response from server');
         }
 
-        renderSchedulingPatients(patients);
+        renderSchedulingPatients(
+            await withPreviouslySelectedPatient(patients)
+        );
 
     } catch (error) {
         console.error(
@@ -8218,16 +8298,92 @@ function renderSchedulingPatients(patients) {
         body.appendChild(row);
     });
 
-    // Automatically select the first patient when Scheduling opens.
-    // This keeps the Scheduling Details applet populated immediately
-    // without requiring an extra click from the user.
-    const firstRow = body.querySelector('tr');
+    // Select the patient chosen earlier (e.g. on the Patients screen);
+    // otherwise the first patient, so Scheduling Details is populated.
+    const rows = body.querySelectorAll('tr');
+    const previousId = sessionStorage.getItem('pces_patient_id') || '';
+    let index = previousId
+        ? patients.findIndex(p => String(p.patient_id || '') === previousId)
+        : -1;
+    if (index < 0) index = 0;
 
-    if (patients.length > 0 && firstRow) {
-        selectSchedulingPatient(
-            patients[0],
-            firstRow
-        );
+    if (patients.length > 0 && rows[index]) {
+        selectSchedulingPatient(patients[index], rows[index]);
+        rows[index].scrollIntoView({ block: 'nearest' });
+    }
+}
+
+/** If the patient selected earlier is not in the first-20 list, look it up
+ *  by name and put it at the top so Scheduling can preselect it. */
+async function withPreviouslySelectedPatient(patients) {
+    const previousId = sessionStorage.getItem('pces_patient_id') || '';
+    const previousName = (sessionStorage.getItem('pces_patient_name') || '').trim();
+    if (!previousId || !previousName
+        || patients.some(p => String(p.patient_id || '') === previousId)) {
+        return patients;
+    }
+    const parts = previousName.split(/\s+/);
+    const params = new URLSearchParams({ source: 'PCES_BASE', first: parts[0] });
+    if (parts.length > 1) params.set('last', parts[parts.length - 1]);
+    try {
+        const response = await fetch(`/api/patient/search?${params.toString()}`);
+        const result = await response.json();
+        const match = response.ok && Array.isArray(result)
+            ? result.find(p => String(p.patient_id || '') === previousId)
+            : null;
+        return match ? [match, ...patients] : patients;
+    } catch (error) {
+        console.warn('[Scheduling] Could not look up selected patient:', error);
+        return patients;
+    }
+}
+
+async function searchSchedulingPatients() {
+    const first = (document.getElementById('scheduling-search-first')?.value || '').trim();
+    const last = (document.getElementById('scheduling-search-last')?.value || '').trim();
+    const dob = (document.getElementById('scheduling-search-dob')?.value || '').trim();
+    const body = document.getElementById('scheduling-patient-body');
+    const button = document.getElementById('scheduling-search-btn');
+    if (!body) return;
+
+    if (!first && !last && !dob) {
+        alert('Enter First Name, Last Name, or DOB.');
+        return;
+    }
+
+    const params = new URLSearchParams({ source: 'PCES_BASE' });
+    if (first) params.set('first', first);
+    if (last) params.set('last', last);
+    if (dob) params.set('dob', dob);
+
+    body.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;">Searching patients...</td></tr>';
+    if (button) { button.disabled = true; button.textContent = 'Searching...'; }
+
+    try {
+        const response = await fetch(`/api/patient/search?${params.toString()}`);
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || result.message || `HTTP ${response.status}`);
+        if (!Array.isArray(result)) throw new Error('Unexpected response from patient search.');
+        renderSchedulingPatients(result);
+    } catch (error) {
+        console.error('[Scheduling] Patient search failed:', error);
+        body.innerHTML = `<tr><td colspan="5" style="text-align:center;color:red;padding:20px;">
+            Unable to search patients: ${escapeEntityHtml(error.message)}</td></tr>`;
+    } finally {
+        if (button) { button.disabled = false; button.textContent = 'Search'; }
+    }
+}
+
+function resetSchedulingSearch() {
+    ['scheduling-search-first', 'scheduling-search-last', 'scheduling-search-dob']
+        .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    loadSchedulingPanel();
+}
+
+function handleSchedulingSearchKeydown(event) {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        searchSchedulingPatients();
     }
 }
 
@@ -10896,6 +11052,11 @@ function populateEntityDetails(record) {
         record.dob
     );
 
+    setEntityValue(
+        'entity-country',
+        record.country
+    );
+
 
     const title =
         document.getElementById(
@@ -10992,7 +11153,8 @@ function setEntityFieldsEditable(editable) {
         'entity-zip',
         'entity-phone',
         'entity-email',
-        'entity-dob'
+        'entity-dob',
+        'entity-country'
     ];
 
     ids.forEach(id => {
@@ -11076,7 +11238,10 @@ function getEntityFormData() {
         dob:
             document.getElementById(
                 'entity-dob'
-            ).value.trim()
+            ).value.trim(),
+
+        country:
+            (document.getElementById('entity-country')?.value || '').trim()
     };
 }
 async function saveEntityRecord() {
@@ -11232,7 +11397,8 @@ function clearEntityDetails() {
         'entity-zip',
         'entity-phone',
         'entity-email',
-        'entity-dob'
+        'entity-dob',
+        'entity-country'
     ];
 
 
@@ -14559,6 +14725,7 @@ ${data.conclusion}
                     const fn = _pendingAction;
                     closePcesLoginModal();
                     if (fn) fn();
+                    else openAdminHome();
                 }, 600);
             } catch (err) {
                 msg.className = 'login-msg error';
@@ -14742,6 +14909,15 @@ ${data.conclusion}
 // OFFICE ADMIN - TENANT MANAGEMENT
 // ============================================================
 
+/** Office Admin home screen after login: the Patients list. */
+function openAdminHome() {
+    const name = (sessionStorage.getItem('pces_doctor_name') || '').trim().toUpperCase();
+    if (!_isOfficeAdmin() || name === 'PCES ADMINISTRATOR') return;
+    setActiveEntityDataTab('patient-data-tab');
+    loadEntityDataset('patient');
+    syncEhrAiToggleLabel();
+}
+
 let currentTenantRecord = null;
 let currentTenantMode = 'view';
 let tenantListCache = [];
@@ -14830,6 +15006,10 @@ async function loadTenantManagement(searchName = '') {
 
     panel.style.display = 'flex';
 
+    // Only Tenant is highlighted while on the Office Admin page.
+    document
+        .querySelectorAll('.entity-data-tabs-box .entity-data-tab')
+        .forEach(btn => btn.classList.remove('active'));
     const tenantTab = document.getElementById('tenant-admin-tab');
     if (tenantTab) tenantTab.classList.add('active');
 
@@ -16311,6 +16491,11 @@ async function onboardSelectedPcesUser() {
                 officeAdminBox.style.display = isAdmin ? 'block' : 'none';
             }
 
+            // EHR / AI and Chat Services are for Doctors and Nurses only.
+            if (sidebarBottom) {
+                sidebarBottom.style.display = (isAdmin || isPcesAdmin) ? 'none' : '';
+            }
+
             if (isNurse) {
                 hide(s1); show(s3); hide(s4); hide(s5);
                 console.log('[PCES][Role] NURSE — S1,S4,S5 hidden | S3 visible');
@@ -16522,6 +16707,7 @@ async function onboardSelectedPcesUser() {
                 });
                 showLoggedInDoctor();
                 _updateSendBtn();
+                openAdminHome();
             } catch (error) {
                 console.error('[PCES] Unable to restore server session:', error);
                 clearPcesBrowserAuthState();
