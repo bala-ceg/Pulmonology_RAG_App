@@ -984,18 +984,20 @@ def get_scheduling_tenant_hospital():
 @disciplines_bp.route("/api/tenants", methods=["GET"])
 @handle_route_errors
 def get_tenants():
-    """Return only the tenant selected by the logged-in OFFICE_ADMIN user.
+    """Return the tenants the logged-in OFFICE_ADMIN user is mapped to.
 
     Optional query parameter:
         ?name=<partial tenant name>
 
-    The tenant scope is taken from session["pces_identity"]["tenant_id"].
+    Scope: the session tenant (session["pces_identity"]["tenant_id"]) plus
+    every tenant the admin's party_id is actively mapped to in p_party_tenant.
     """
     identity = session.get("pces_identity")
     if not identity or not identity.get("tenant_id"):
         return jsonify({"error": "Please log in to view tenant administration."}), 401
 
     tenant_id = str(identity["tenant_id"])
+    admin_party_id = str(identity.get("party_id") or "").strip()
     tenant_name = (request.args.get("name") or "").strip()
 
     try:
@@ -1013,10 +1015,19 @@ def get_tenants():
                         updated_by,
                         version_no
                     FROM ehr_ccm_schema.p_tenant
-                    WHERE CAST(tenant_id AS TEXT) = %s
-                      AND COALESCE(is_active, TRUE) = TRUE
+                    WHERE COALESCE(is_active, TRUE) = TRUE
+                      AND (
+                        CAST(tenant_id AS TEXT) = %s
+                        OR tenant_id IN (
+                            SELECT pt.tenant_id
+                            FROM ehr_ccm_schema.p_party_tenant pt
+                            WHERE CAST(pt.party_id AS TEXT) = %s
+                              AND COALESCE(pt.is_active, TRUE) = TRUE
+                              AND pt.status = 'ACTIVE'
+                        )
+                      )
                 """
-                params = [tenant_id]
+                params = [tenant_id, admin_party_id]
 
                 if tenant_name:
                     sql += " AND tenant_name ILIKE %s"
@@ -1079,7 +1090,12 @@ def get_tenants():
 @disciplines_bp.route("/api/tenants", methods=["POST"])
 @handle_route_errors
 def create_tenant():
-    """Create a new active tenant."""
+    """Create a new active tenant and map the creating admin to it."""
+    identity = session.get("pces_identity") or {}
+    admin_party_id = str(identity.get("party_id") or "").strip()
+    if not admin_party_id:
+        return jsonify({"error": "Please log in to create a tenant."}), 401
+
     data = request.get_json(silent=True) or {}
 
     tenant_name = (data.get("tenant_name") or "").strip()
@@ -1150,6 +1166,34 @@ def create_tenant():
                 )
 
                 inserted = cursor.fetchone()
+
+                # Map the creating admin to the new tenant so it shows up in
+                # their Tenant list (GET /api/tenants is scoped by mapping).
+                cursor.execute(
+                    """
+                    INSERT INTO ehr_ccm_schema.p_party_tenant (
+                        party_tenant_id,
+                        party_id,
+                        tenant_id,
+                        status,
+                        created_at,
+                        created_by,
+                        is_active,
+                        version_no
+                    )
+                    VALUES (
+                        %s, %s, %s, 'ACTIVE',
+                        NOW(), %s, TRUE, 1
+                    )
+                    ON CONFLICT (party_id, tenant_id) DO NOTHING
+                    """,
+                    (
+                        uuid.uuid4(),
+                        admin_party_id,
+                        new_tenant_id,
+                        actor[:100],
+                    ),
+                )
 
         return jsonify({
             "success": True,
