@@ -2732,6 +2732,18 @@
             to { transform: rotate(360deg); }
         }
 
+        .ai-summary-generate-btn {
+            display: block;
+            margin: 12px auto;
+            padding: 6px 14px;
+            font-size: 12px;
+            border: 1px solid #111;
+            border-radius: 4px;
+            background: #fff;
+            cursor: pointer;
+        }
+        .ai-summary-generate-btn:hover { background: #deeaf5; }
+
         .ai-summary-error {
             color: #c0392b;
             font-style: italic;
@@ -3119,7 +3131,6 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    border-bottom: 2px solid #111;
 }
 
 .entity-list-title {
@@ -3239,7 +3250,6 @@
     margin: 0;
     padding: 0 0 7px;
     text-align: center;
-    border-bottom: 2px solid #111;
 }
 
 #entity-detail-area > .entity-action-bar {
@@ -3812,8 +3822,8 @@
 #patient-scheduling-panel .scheduling-action-column-compact {
     display: grid;
     grid-template-columns: 1fr;
-    grid-template-rows: repeat(4, 28px);
-    gap: 3px;
+    grid-auto-rows: 28px;
+    gap: 10px;
     align-content: start;
     align-self: start;
     height: auto;
@@ -5152,10 +5162,9 @@
                     <col style="width:12%;">
                     <col class="entity-dob-col" style="width:8%;">
                     <col style="width:8%;">
-                    <col style="width:15%;">
-                    <col style="width:19%;">
-                    <col style="width:10%;">
-                    <col style="width:8%;">
+                    <col style="width:22%;">
+                    <col style="width:18%;">
+                    <col style="width:12%;">
                     <col style="width:6%;">
                     <col style="width:7%;">
                     <col style="width:4%;">
@@ -5167,7 +5176,6 @@
                         <th>DOB</th>
                         <th>Phone</th>
                         <th>Email</th>
-                        <th>Address ID</th>
                         <th>Address 1</th>
                         <th>Address 2</th>
                         <th>City</th>
@@ -7161,7 +7169,7 @@ async function loadEntityDatasetForRelationship(type) {
 
     tbody.innerHTML = `
         <tr>
-            <td colspan="11"
+            <td colspan="10"
                 style="text-align:center;padding:20px;">
                 Loading records...
             </td>
@@ -7194,7 +7202,7 @@ async function loadEntityDatasetForRelationship(type) {
 
         tbody.innerHTML = `
             <tr>
-                <td colspan="11"
+                <td colspan="10"
                     style="
                         text-align:center;
                         color:red;
@@ -7220,7 +7228,7 @@ function renderRelationshipSourceRecords(records) {
 
         tbody.innerHTML = `
             <tr>
-                <td colspan="11"
+                <td colspan="10"
                     style="text-align:center;">
                     No records found.
                 </td>
@@ -7261,12 +7269,6 @@ function renderRelationshipSourceRecords(records) {
             <td>
                 ${escapeEntityHtml(
                     record.email || '—'
-                )}
-            </td>
-
-            <td>
-                ${escapeEntityHtml(
-                    record.address_id || '—'
                 )}
             </td>
 
@@ -7613,19 +7615,16 @@ function applyEntityTypeLayout(type) {
     const dobField = document.getElementById('entity-dob-field');
     const countryField = document.getElementById('entity-country-field');
 
-    const target = isDoctor ? nameColumn : contactColumn;
-    if (target && phoneField && emailField) {
-        if (isDoctor) {
-            target.appendChild(phoneField);
-            target.appendChild(emailField);
-        } else if (dobField) {
-            target.insertBefore(emailField, dobField);
-            target.insertBefore(phoneField, emailField);
-        }
+    // Same layout for Doctors and Patients: Phone, Email (and DOB for
+    // patients) sit under the name fields; Country under Zip.
+    if (nameColumn && phoneField && emailField) {
+        nameColumn.appendChild(phoneField);
+        nameColumn.appendChild(emailField);
+        if (dobField) nameColumn.appendChild(dobField);
     }
     if (dobField) dobField.style.display = isDoctor ? 'none' : '';
-    if (contactColumn) contactColumn.style.visibility = isDoctor ? 'hidden' : '';
-    if (countryField) countryField.style.display = isDoctor ? '' : 'none';
+    if (contactColumn) contactColumn.style.visibility = 'hidden';
+    if (countryField) countryField.style.display = '';
 }
 
 async function loadEntityDataset(type) {
@@ -7884,7 +7883,7 @@ async function searchPatientList() {
 
     tbody.innerHTML = `
         <tr>
-            <td colspan="11"
+            <td colspan="10"
                 style="text-align:center;padding:20px;">
                 Searching ${currentEntityType === 'patient' ? 'patients' : 'doctors'}...
             </td>
@@ -7938,7 +7937,7 @@ async function searchPatientList() {
 
         tbody.innerHTML = `
             <tr>
-                <td colspan="11"
+                <td colspan="10"
                     style="
                         text-align:center;
                         color:red;
@@ -8064,12 +8063,6 @@ function renderEntityRecords(records) {
                     record.email || '—'
                 )}
             </td>
-
-            <td>
-    ${escapeEntityHtml(
-        record.address_id || '—'
-    )}
-</td>
 
 <td>
     ${escapeEntityHtml(
@@ -11645,9 +11638,34 @@ function toggleEhrAi() {
                     console.log('[PCES][AISummary] Fetch aborted (patient changed)');
                     return; // don't overwrite spinner — new patient's fetch is now running
                 }
-                body.innerHTML = '<p class="ai-summary-error">Unable to generate summary. Please try again later.</p>';
+                showAiSummaryPrompt(patientId);
+                body.insertAdjacentHTML('afterbegin', '<p class="ai-summary-error">Unable to generate summary. Please try again.</p>');
                 console.error('[PCES][AISummary] Fetch error:', err);
             }
+        }
+
+        /** Show the AI summary panel with a button; the summary is generated
+         *  only when the user clicks it (no automatic LLM call on select). */
+        function showAiSummaryPrompt(patientId) {
+            const panel = document.getElementById('ai-summary-panel');
+            const body  = document.getElementById('ai-summary-body');
+            if (_aiSummaryAbortCtrl) { _aiSummaryAbortCtrl.abort(); _aiSummaryAbortCtrl = null; }
+            if (!panel || !body) return;
+            if (!patientId || patientId === 'null' || patientId === 'undefined' || !_pcesAuthed) {
+                panel.hidden = true;
+                return;
+            }
+            panel.hidden = false;
+            body.classList.remove('collapsed', 'has-content');
+            const toggleBtn = document.getElementById('ai-summary-toggle-btn');
+            if (toggleBtn) toggleBtn.textContent = '▲';
+            body.innerHTML = '';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'ai-summary-generate-btn';
+            btn.textContent = 'Generate AI Summary';
+            btn.addEventListener('click', () => loadPatientAiSummary(patientId));
+            body.appendChild(btn);
         }
 
         function clearPatientAiSummary() {
@@ -11678,7 +11696,7 @@ function toggleEhrAi() {
             const modal = document.getElementById('ai-summary-modal');
             if (!src || !dest || !modal) return;
             // Don't open if only spinner/error is showing
-            if (src.querySelector('.ai-summary-spinner') || !src.innerHTML.trim()) return;
+            if (src.querySelector('.ai-summary-spinner, .ai-summary-generate-btn') || !src.innerHTML.trim()) return;
             dest.innerHTML = src.innerHTML;
             modal.hidden = false;
         }
@@ -11778,7 +11796,7 @@ function toggleEhrAi() {
             updateMedicalHistoryEmptyState(Boolean(window.selectedPatientId));
             if (data.patient_id) loadMedicalHistory(data.patient_id);
             if (data.patient_id) loadPatientAllergies(data.patient_id);
-            if (data.patient_id) loadPatientAiSummary(data.patient_id);
+            if (data.patient_id) showAiSummaryPrompt(data.patient_id);
             _updateSendBtn();
         }
 
@@ -14349,7 +14367,7 @@ ${data.conclusion}
             if (window.selectedPatientId) {
                 loadMedicalHistory(window.selectedPatientId);
                 loadPatientAllergies(window.selectedPatientId);
-                loadPatientAiSummary(window.selectedPatientId);
+                showAiSummaryPrompt(window.selectedPatientId);
             } else {
                 // Belt-and-suspenders: ensure panel is hidden when no patient is selected
                 const _panel = document.getElementById('ai-summary-panel');

@@ -1572,7 +1572,8 @@ def get_first_20_patients():
         pa.line2,
         pa.city,
         pa.state,
-        pa.postal_code
+        pa.postal_code,
+        pa.country
     FROM p_party pp
     LEFT JOIN p_address pa
         ON pa.party_id = pp.party_id
@@ -1602,7 +1603,8 @@ def get_first_20_patients():
                 address2,
                 city,
                 state,
-                postal_code
+                postal_code,
+                country
             ) = row
 
             full_name = " ".join(
@@ -1625,7 +1627,8 @@ def get_first_20_patients():
                 "address2": address2 or "",
                 "city": city or "",
                 "state": state or "",
-                "zip": postal_code or ""
+                "zip": postal_code or "",
+                "country": country or ""
             })
 
         return jsonify(patients)
