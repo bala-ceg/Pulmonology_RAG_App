@@ -3173,6 +3173,16 @@
     border-collapse: collapse;
 }
 
+/* Scrolling tables: the table's own bottom border is only visible when
+   scrolled to the end, so a scroll box that overflows vertically gets the
+   bottom edge instead (class set by syncTableScrollEdges()). */
+.has-v-scroll {
+    border-bottom: 1px solid #777;
+}
+.has-v-scroll > table > tbody > tr:last-child > td {
+    border-bottom-style: hidden;
+}
+
 #entity-data-panel > .entity-list-area > .entity-table-wrapper > .entity-table th,
 #entity-data-panel > .entity-list-area > .entity-table-wrapper > .entity-table td {
     box-sizing: border-box;
@@ -16838,5 +16848,31 @@ async function onboardSelectedPcesUser() {
       </div>
     </div>
 
+<script>
+// Mark table scroll boxes that overflow vertically (see .has-v-scroll CSS).
+(function () {
+    const SELECTOR = '.entity-table-wrapper';
+    let queued = false;
+    function syncTableScrollEdges() {
+        queued = false;
+        document.querySelectorAll(SELECTOR).forEach(box => {
+            box.classList.toggle('has-v-scroll', box.scrollHeight > box.clientHeight + 1);
+        });
+    }
+    function queueSync() {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(syncTableScrollEdges);
+    }
+    new MutationObserver(queueSync).observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['style', 'class', 'hidden'],
+    });
+    window.addEventListener('resize', queueSync);
+    queueSync();
+})();
+</script>
 </body>
 </html>
