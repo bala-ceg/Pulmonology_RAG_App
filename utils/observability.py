@@ -241,6 +241,152 @@ def _db_status() -> dict[str, Any]:
 # Flask integration
 # ---------------------------------------------------------------------------
 
+_usage_logger = logging.getLogger("observability")
+
+# tenant_id -> ORGANIZATION party_id (hospital); stable, so cache per process.
+_tenant_hospital_cache: dict[str, str] = {}
+
+def _resolve_hospital_id(cursor, tenant_id: str) -> str | None:
+    cached = _tenant_hospital_cache.get(tenant_id)
+    if cached:
+        return cached
+    from routes.disciplines import _resolve_tenant_hospital_party
+    resolved = _resolve_tenant_hospital_party(cursor, tenant_id) or {}
+    hospital_id = resolved.get("hospital_id") or None
+    if hospital_id:  # cache hits only, so a later tenant mapping is picked up
+        _tenant_hospital_cache[tenant_id] = hospital_id
+    return hospital_id
+
+def persist_service_usage_event(record: dict[str, Any]) -> bool | None:
+    """Persist an application service event in the shared p_usage_event table.
+
+    LLM token rows continue to be written by interaction_log_service.py.
+    Service rows use usage_type='Service', quantity=1 and unit='event';
+    event_type carries the business classification (for example,
+    Data transaction or Data storage).
+    """
+    tenant_id = record.get("tenant_id")
+    doctor_id = record.get("doctor_id")
+    if not tenant_id or not doctor_id:
+        _usage_logger.warning(
+            "Skipping service usage insert: valid tenant_id and doctor_id are required "
+            "request_id=%s route=%s",
+            record.get("request_id"),
+            record.get("route"),
+        )
+        return
+
+    try:
+        import psycopg
+        from config import Config
+
+        kwargs = {
+            "host": Config.PG_TOOL_HOST,
+            "port": Config.PG_TOOL_PORT or "5432",
+            "dbname": Config.PG_TOOL_NAME,
+            "user": Config.PG_TOOL_USER,
+            "password": Config.PG_TOOL_PASSWORD,
+            "connect_timeout": 10,
+            "options": "-c search_path=ehr_ccm_schema,public",
+        }
+        if not all(kwargs.get(key) for key in ("host", "dbname", "user", "password")):
+            raise RuntimeError("EHR/CCM PG_TOOL database connection is not configured")
+
+        request_id = str(uuid.UUID(str(record.get("request_id"))))
+        occurred_at = datetime.fromisoformat(record["@timestamp"])
+        if occurred_at.tzinfo is None:
+            occurred_at = occurred_at.replace(tzinfo=timezone.utc)
+
+        # The table has a unique (tenant_id, idempotency_key) constraint.
+        # Use a stable key so a retried middleware write cannot duplicate
+        # the same request-level service event.
+        idempotency_key = str(
+            uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"pces:p_usage_event:service:{tenant_id}:{request_id}",
+            )
+        )
+        metadata = {
+            "source": "application_service",
+            "service_name": record.get("service_name"),
+            "service_area": record.get("service_area"),
+            "cmd_button_name": record.get("cmd_button_name"),
+        }
+
+        with psycopg.connect(**kwargs) as conn:
+            with conn.cursor() as cursor:
+                # hospital_id and patient_id are FKs to p_party: resolve the
+                # hospital from the tenant, and drop an unknown patient id.
+                if not record.get("hospital_id"):
+                    try:
+                        record["hospital_id"] = _resolve_hospital_id(cursor, tenant_id)
+                    except Exception:
+                        _usage_logger.exception("Unable to resolve hospital for tenant_id=%s", tenant_id)
+                        conn.rollback()
+                        record["hospital_id"] = None
+                if record.get("patient_id"):
+                    cursor.execute(
+                        "SELECT 1 FROM ehr_ccm_schema.p_party WHERE party_id = %s",
+                        (record["patient_id"],),
+                    )
+                    if cursor.fetchone() is None:
+                        record["patient_id"] = None
+                cursor.execute(
+                    """
+                    INSERT INTO ehr_ccm_schema.p_usage_event (
+                        usage_event_id, tenant_id, doctor_id,
+                        occurred_at, recorded_at, usage_type,
+                        quantity, unit, provider, model_name,
+                        request_id, idempotency_key, metadata,
+                        hospital_id, patient_id,
+                        service_name, service_area, cmd_button_name,
+                        event_type, http_method, route, status_code,
+                        duration_ms
+                    ) VALUES (
+                        %s, %s, %s, %s, NOW(), %s,
+                        %s, %s, %s, %s,
+                        %s, %s, %s::jsonb,
+                        %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s, %s
+                    )
+                    ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+                    """,
+                    (
+                        str(uuid.uuid4()),
+                        tenant_id,
+                        doctor_id,
+                        occurred_at,
+                        "Service",
+                        1,
+                        "event",
+                        None,
+                        None,
+                        request_id,
+                        idempotency_key,
+                        json.dumps(metadata),
+                        record.get("hospital_id") or None,
+                        record.get("patient_id") or None,
+                        record["service_name"],
+                        record.get("service_area"),
+                        record.get("cmd_button_name"),
+                        record.get("type") or [],
+                        record.get("http_method"),
+                        record.get("route"),
+                        record.get("status_code"),
+                        record.get("duration_ms"),
+                    ),
+                )
+            conn.commit()
+        return True
+    except Exception:
+        _usage_logger.exception(
+            "Failed to persist service usage event request_id=%s route=%s",
+            record.get("request_id"),
+            record.get("route"),
+        )
+        return False
+
+
 def init_observability(app: Flask) -> None:
     """
     Attach HTTP middleware and /health endpoint to the Flask app.
@@ -313,20 +459,6 @@ def init_observability(app: Flask) -> None:
             # Never let body parsing (e.g. RequestEntityTooLarge) break the response.
             return None
 
-    # tenant_id -> ORGANIZATION party_id (hospital); stable, so cache per process.
-    _tenant_hospital_cache: dict[str, str] = {}
-
-    def _resolve_hospital_id(cursor, tenant_id: str) -> str | None:
-        cached = _tenant_hospital_cache.get(tenant_id)
-        if cached:
-            return cached
-        from routes.disciplines import _resolve_tenant_hospital_party
-        resolved = _resolve_tenant_hospital_party(cursor, tenant_id) or {}
-        hospital_id = resolved.get("hospital_id") or None
-        if hospital_id:  # cache hits only, so a later tenant mapping is picked up
-            _tenant_hospital_cache[tenant_id] = hospital_id
-        return hospital_id
-
     def _usage_session_started_at(tenant_id: str | None, doctor_id: str | None,
                                   event_time: str) -> str | None:
         """Start time of the current login session's usage file.
@@ -349,132 +481,7 @@ def init_observability(app: Flask) -> None:
         except Exception:
             return None
 
-    def _persist_service_usage_event(record: dict[str, Any]) -> None:
-        """Persist an application service event in the shared p_usage_event table.
-
-        LLM token rows continue to be written by interaction_log_service.py.
-        Service rows use usage_type='Service', quantity=1 and unit='event';
-        event_type carries the business classification (for example,
-        Data transaction or Data storage).
-        """
-        tenant_id = record.get("tenant_id")
-        doctor_id = record.get("doctor_id")
-        if not tenant_id or not doctor_id:
-            logger.warning(
-                "Skipping service usage insert: valid tenant_id and doctor_id are required "
-                "request_id=%s route=%s",
-                record.get("request_id"),
-                record.get("route"),
-            )
-            return
-
-        try:
-            import psycopg
-            from config import Config
-
-            kwargs = {
-                "host": Config.PG_TOOL_HOST,
-                "port": Config.PG_TOOL_PORT or "5432",
-                "dbname": Config.PG_TOOL_NAME,
-                "user": Config.PG_TOOL_USER,
-                "password": Config.PG_TOOL_PASSWORD,
-                "connect_timeout": 10,
-                "options": "-c search_path=ehr_ccm_schema,public",
-            }
-            if not all(kwargs.get(key) for key in ("host", "dbname", "user", "password")):
-                raise RuntimeError("EHR/CCM PG_TOOL database connection is not configured")
-
-            request_id = str(uuid.UUID(str(record.get("request_id"))))
-            occurred_at = datetime.fromisoformat(record["@timestamp"])
-            if occurred_at.tzinfo is None:
-                occurred_at = occurred_at.replace(tzinfo=timezone.utc)
-
-            # The table has a unique (tenant_id, idempotency_key) constraint.
-            # Use a stable key so a retried middleware write cannot duplicate
-            # the same request-level service event.
-            idempotency_key = str(
-                uuid.uuid5(
-                    uuid.NAMESPACE_URL,
-                    f"pces:p_usage_event:service:{tenant_id}:{request_id}",
-                )
-            )
-            metadata = {
-                "source": "application_service",
-                "service_name": record.get("service_name"),
-                "service_area": record.get("service_area"),
-                "cmd_button_name": record.get("cmd_button_name"),
-            }
-
-            with psycopg.connect(**kwargs) as conn:
-                with conn.cursor() as cursor:
-                    # hospital_id and patient_id are FKs to p_party: resolve the
-                    # hospital from the tenant, and drop an unknown patient id.
-                    if not record.get("hospital_id"):
-                        try:
-                            record["hospital_id"] = _resolve_hospital_id(cursor, tenant_id)
-                        except Exception:
-                            logger.exception("Unable to resolve hospital for tenant_id=%s", tenant_id)
-                            conn.rollback()
-                            record["hospital_id"] = None
-                    if record.get("patient_id"):
-                        cursor.execute(
-                            "SELECT 1 FROM ehr_ccm_schema.p_party WHERE party_id = %s",
-                            (record["patient_id"],),
-                        )
-                        if cursor.fetchone() is None:
-                            record["patient_id"] = None
-                    cursor.execute(
-                        """
-                        INSERT INTO ehr_ccm_schema.p_usage_event (
-                            usage_event_id, tenant_id, doctor_id,
-                            occurred_at, recorded_at, usage_type,
-                            quantity, unit, provider, model_name,
-                            request_id, idempotency_key, metadata,
-                            hospital_id, patient_id,
-                            service_name, service_area, cmd_button_name,
-                            event_type, http_method, route, status_code,
-                            duration_ms
-                        ) VALUES (
-                            %s, %s, %s, %s, NOW(), %s,
-                            %s, %s, %s, %s,
-                            %s, %s, %s::jsonb,
-                            %s, %s,
-                            %s, %s, %s, %s, %s, %s, %s, %s
-                        )
-                        ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
-                        """,
-                        (
-                            str(uuid.uuid4()),
-                            tenant_id,
-                            doctor_id,
-                            occurred_at,
-                            "Service",
-                            1,
-                            "event",
-                            None,
-                            None,
-                            request_id,
-                            idempotency_key,
-                            json.dumps(metadata),
-                            record.get("hospital_id") or None,
-                            record.get("patient_id") or None,
-                            record["service_name"],
-                            record.get("service_area"),
-                            record.get("cmd_button_name"),
-                            record.get("type") or [],
-                            record.get("http_method"),
-                            record.get("route"),
-                            record.get("status_code"),
-                            record.get("duration_ms"),
-                        ),
-                    )
-                conn.commit()
-        except Exception:
-            logger.exception(
-                "Failed to persist service usage event request_id=%s route=%s",
-                record.get("request_id"),
-                record.get("route"),
-            )
+    _persist_service_usage_event = persist_service_usage_event
 
     # ── before_request: stamp start time + request ID ──────────────────────
     @app.before_request

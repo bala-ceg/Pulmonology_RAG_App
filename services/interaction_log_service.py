@@ -327,7 +327,7 @@ def _normalise_uuid(value: Any) -> str | None:
         return None
 
 
-def _record_llm_usage_events(log_dict: dict) -> None:
+def _record_llm_usage_events(log_dict: dict) -> bool | None:
     """Insert input/output token usage rows into p_usage_event.
 
     The composite doctor/tenant FK is mandatory. Hospital and patient IDs are
@@ -456,8 +456,10 @@ def _record_llm_usage_events(log_dict: dict) -> None:
             "[USAGE_EVENT] Processed %d LLM token usage row(s) for request=%s doctor=%s tenant=%s",
             len(token_rows), request_id, doctor_id, tenant_id,
         )
+        return True
     except Exception as exc:
         logger.exception("[USAGE_EVENT] LLM usage insert failed: %s", exc)
+        return False
 
 
 def log_interaction(log_dict: dict) -> None:
